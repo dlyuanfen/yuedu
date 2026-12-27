@@ -33,6 +33,9 @@ struct SourceSwitchView: View {
                 let left = $0.author == book.author
                 let right = $1.author == book.author
                 if left != right { return left }
+                let lm = $0.responseMs > 0 ? $0.responseMs : Int.max
+                let rm = $1.responseMs > 0 ? $1.responseMs : Int.max
+                if lm != rm { return lm < rm }
                 return $0.originName.localizedStandardCompare($1.originName) == .orderedAscending
             }
     }
@@ -87,7 +90,7 @@ struct SourceSwitchView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(candidate.originName).foregroundStyle(.primary)
-                                    Text(candidate.author.isEmpty ? "作者未提供" : candidate.author)
+                                    Text((candidate.author.isEmpty ? "作者未提供" : candidate.author) + (candidate.responseMs > 0 ? " · \(candidate.responseMs)ms" : ""))
                                         .font(.caption).foregroundStyle(.secondary)
                                     if let latest = candidate.latestChapterTitle, !latest.isEmpty {
                                         Text(latest).font(.caption2).foregroundStyle(.secondary).lineLimit(1)

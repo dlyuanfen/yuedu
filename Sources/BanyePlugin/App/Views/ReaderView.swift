@@ -166,6 +166,10 @@ struct ReaderView: View {
     @AppStorage("reader.autoScrollSeconds") private var autoScrollSeconds: Double = 5
     @AppStorage("reader.autoScrollAnimation") private var autoScrollAnimation = "cover"
     @AppStorage("reader.ttsMode") private var ttsMode = "chapter" // chapter/page
+    /// 自动换源：当前源章节加载失败/为空时自动切到其他同名书源（1.6.9）
+    @AppStorage("reader.autoSourceSwitch") private var autoSourceSwitch = true
+    @State private var autoSwitchTask: Task<Void, Never>?
+    @State private var autoSwitchAttemptedKey = ""
     @AppStorage("reader.layoutPreset") private var layoutPreset = "custom"
     @State private var autoTurning = false
     @State private var showAutoScrollPopup = false
@@ -404,6 +408,12 @@ struct ReaderView: View {
         .onChange(of: downloader.notice) { _, notice in
             guard let notice, notice.bookUrl == book.bookUrl else { return }
             reader.message = notice.message
+        }
+        .onChange(of: reader.errorMessage) { _, message in
+            if message != nil { attemptAutoSourceSwitch() }
+        }
+        .onChange(of: reader.pagination?.text.isEmpty) { _, empty in
+            if empty == true { attemptAutoSourceSwitch() }
         }
         .onChange(of: tts.errorMessage) { _, message in
             if let message { reader.message = message; tts.errorMessage = nil }
@@ -1119,6 +1129,30 @@ struct ReaderView: View {
                         .pickerStyle(.segmented)
                     }
                 }
+                if tts.selectedSourceId == TTSSource.edge.id {
+                    Section("Edge 发音人") {
+                        Picker("发音人", selection: $tts.edgeVoice) {
+                            ForEach(EdgeVoice.all) { voice in
+                                Text(voice.name).tag(voice.voice)
+                            }
+                        }
+                    }
+                }
+                Section("定时关闭") {
+                    Picker("定时关闭", selection: Binding(
+                        get: { tts.sleepRemainingMinutes },
+                        set: { tts.setSleepTimer(minutes: $0) }
+                    )) {
+                        Text("关闭").tag(0)
+                        ForEach(BanyeTTS.sleepOptions.dropFirst(), id: \.self) { minutes in
+                            Text("\(minutes) 分钟").tag(minutes)
+                        }
+                    }
+                    if tts.sleepRemainingMinutes > 0 {
+                        Text("将在约 \(tts.sleepRemainingMinutes) 分钟后自动停止听书")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section("语速") {
                     Picker("语速", selection: $tts.speed) {
                         ForEach(BanyeTTS.speedOptions, id: \.self) { option in
@@ -1153,6 +1187,67 @@ struct ReaderView: View {
 
     /// 从当前阅读页开始听：取当前页起始偏移到本章末尾，
     /// 听完自动续下一章（滚动模式按滚动进度估算起始偏移）。
+    /// 自动换源：章节失败/为空时搜索同名书，逐个试源（快源优先），成功即切换
+    private func attemptAutoSourceSwitch() {
+        guard autoSourceSwitch, autoSwitchTask == nil, !book.origin.isEmpty else { return }
+        let key = "\(book.bookUrl)|\(currentIndex)"
+        guard autoSwitchAttemptedKey != key else { return }
+        autoSwitchAttemptedKey = key
+        let title = chapters[safe: currentIndex]?.title ?? ""
+        let index = currentIndex
+        reader.message = "当前书源加载失败，正在自动换源…"
+        autoSwitchTask = Task {
+            defer { autoSwitchTask = nil }
+            let model = SearchModel()
+            model.search(keyword: book.name,
+                         sources: sourceRepo.enabledSources.filter { $0.bookSourceUrl != book.origin })
+            while model.isSearching {
+                if Task.isCancelled { model.cancel(); return }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            let candidates = model.results
+                .filter { ChapterMatcher.sameBookName($0.name, book.name) }
+                .flatMap(\.origins)
+                .filter { $0.origin != book.origin }
+                .sorted {
+                    let left = $0.author == book.author
+                    let right = $1.author == book.author
+                    if left != right { return left }
+                    let lm = $0.responseMs > 0 ? $0.responseMs : Int.max
+                    let rm = $1.responseMs > 0 ? $1.responseMs : Int.max
+                    return lm < rm
+                }
+            for candidate in candidates.prefix(8) {
+                if Task.isCancelled { return }
+                guard let source = sourceRepo.source(for: candidate.origin) else { continue }
+                do {
+                    var target = Book.from(searchBook: candidate)
+                    do { target = try await WebBook.bookInfo(source: source, book: target) }
+                    catch { try Task.checkCancellation() }
+                    let catalog = try await WebBook.chapterList(source: source, book: target)
+                    guard let match = ChapterMatcher.match(title: title, index: index, chapters: catalog)
+                    else { continue }
+                    let content = try await WebBook.content(
+                        source: source, book: target, chapter: catalog[match.index],
+                        nextChapterUrl: catalog[safe: match.index + 1]?.url)
+                    let plain = content.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard plain.count > 100 else { continue }
+                    reader.stop()
+                    if let updated = shelf.replaceSource(bookUrl: book.bookUrl, with: target,
+                                                         chapters: catalog, chapterIndex: match.index,
+                                                         content: content) {
+                        onSourceChange(updated, catalog, match.index)
+                    }
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    continue
+                }
+            }
+            reader.message = "自动换源未找到可用书源，可点换源手动选择"
+        }
+    }
+
     /// 手动翻页时听书跟随到新页（续章/按页续读的程序翻页被抑制窗挡住）
     private func followTTSIfNeeded() {
         guard tts.isSpeaking, !tts.isPaused, Date() > ttsFollowSuppressUntil,
@@ -1560,7 +1655,8 @@ struct ReaderView: View {
                         Text("按章听书").tag("chapter")
                         Text("按页听书").tag("page")
                     }
-                    Text("听书时手动翻页会自动跟随到新页继续读。")
+                    Toggle("自动换源", isOn: $autoSourceSwitch)
+                    Text("当前书源章节加载失败或为空时，自动切换到其他同名书源继续阅读。听书时手动翻页会自动跟随到新页继续读。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("主题") {

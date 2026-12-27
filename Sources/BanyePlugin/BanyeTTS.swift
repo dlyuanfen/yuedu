@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import CryptoKit
 
 /// 听书源：链接模板型。模板占位符：
 /// - `{{speakText}}` 正文（自动 URL 编码）
@@ -25,6 +26,8 @@ struct TTSSource: Codable, Identifiable, Hashable {
         template: "",
         builtin: true
     )
+    /// Edge 在线语音（微软神经网络语音，免费，无需 Key）
+    static let edge = TTSSource(id: "builtin.edge", name: "Edge 在线语音", template: "", builtin: true)
     /// 系统语音（无链接模板，走 AVSpeechSynthesizer）
     static let system = TTSSource(id: "builtin.system", name: "系统语音", template: "", builtin: true)
 }
@@ -40,6 +43,20 @@ struct TTSVoice: Identifiable, Hashable {
         .init(name: "度丫丫", per: 4),
         .init(name: "度小雯", per: 100),
         .init(name: "度博文", per: 106)
+    ]
+}
+
+struct EdgeVoice: Identifiable, Hashable {
+    let name: String
+    let voice: String
+    var id: String { voice }
+    static let all: [EdgeVoice] = [
+        .init(name: "晓晓（女）", voice: "zh-CN-XiaoxiaoNeural"),
+        .init(name: "云希（男）", voice: "zh-CN-YunxiNeural"),
+        .init(name: "晓伊（女）", voice: "zh-CN-XiaoyiNeural"),
+        .init(name: "云健（男）", voice: "zh-CN-YunjianNeural"),
+        .init(name: "云扬（男）", voice: "zh-CN-YunyangNeural"),
+        .init(name: "晓北（东北）", voice: "zh-CN-liaoning-XiaobeiNeural")
     ]
 }
 
@@ -73,6 +90,14 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         }
     }
     static let speedOptions: [Double] = [0.8, 1.0, 1.25, 1.5, 2.0]
+    @Published var edgeVoice: String {
+        didSet { UserDefaults.standard.set(edgeVoice, forKey: "tts.edgeVoice") }
+    }
+    /// 定时关闭：剩余分钟（0=未开启），到点自动停止听书
+    @Published private(set) var sleepRemainingMinutes: Int = 0
+    static let sleepOptions: [Int] = [0, 15, 30, 45, 60, 90]
+    private var sleepTask: Task<Void, Never>?
+    private var sleepDeadline: Date?
 
     private let synth = AVSpeechSynthesizer()
     private var player: AVAudioPlayer?
@@ -87,7 +112,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     private var systemTitle = ""
     private var restartingSystem = false
 
-    var allSources: [TTSSource] { [TTSSource.baidu, TTSSource.baiduCustom, TTSSource.system] + customSources }
+    var allSources: [TTSSource] { [TTSSource.edge, TTSSource.baidu, TTSSource.baiduCustom, TTSSource.system] + customSources }
     var selectedSource: TTSSource {
         allSources.first { $0.id == selectedSourceId } ?? TTSSource.baidu
     }
@@ -101,6 +126,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         voicePer = defaults.object(forKey: "tts.voicePer") as? Int ?? 0
         let savedSpeed = defaults.object(forKey: "tts.speed") as? Double ?? 1.0
         speed = Self.speedOptions.contains(savedSpeed) ? savedSpeed : 1.0
+        edgeVoice = defaults.string(forKey: "tts.edgeVoice") ?? EdgeVoice.all[0].voice
         super.init()
         synth.delegate = self
         hasBaiduKey = Self.loadBaiduKey() != nil
@@ -166,7 +192,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
             speakWithSystem(title: title, body: body)
         } else {
             // 链接型按句分段（约 180 字一段），逐段请求播放，避免超长 URL
-            chunks = Self.splitChunks("\(title)。\(body)", limit: 100)
+            chunks = Self.splitChunks("\(title)。\(body)", limit: selectedSource.id == TTSSource.edge.id ? 350 : 100)
             chunkIndex = 0
             isSpeaking = true
             isPaused = false
@@ -232,8 +258,9 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         }
         let chunk = chunks[chunkIndex]
         let isCustom = selectedSource.id == TTSSource.baiduCustom.id
-        let url = isCustom ? nil : chunkURL(chunk)
-        guard isCustom || url != nil else {
+        let isEdge = selectedSource.id == TTSSource.edge.id
+        let url = (isCustom || isEdge) ? nil : chunkURL(chunk)
+        guard isCustom || isEdge || url != nil else {
             fail("听书链接无效，请检查听书源模板")
             return
         }
@@ -242,7 +269,9 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         downloadTask = Task { [weak self] in
             do {
                 let data: Data
-                if isCustom {
+                if isEdge {
+                    data = try await Self.edgeSynthesize(text: chunk, voice: self?.edgeVoice ?? EdgeVoice.all[0].voice)
+                } else if isCustom {
                     data = try await Self.baiduSynthesize(text: chunk, per: self?.voicePer ?? 0)
                 } else {
                     var request = URLRequest(url: url!)
@@ -318,6 +347,107 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         systemIndex = 0
         isSpeaking = false
         isPaused = false
+    }
+
+    // MARK: - 定时关闭
+
+    func setSleepTimer(minutes: Int) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepDeadline = nil
+        sleepRemainingMinutes = 0
+        guard minutes > 0 else { return }
+        let deadline = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepDeadline = deadline
+        sleepRemainingMinutes = minutes
+        sleepTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, let deadline = self.sleepDeadline else { return }
+                let remain = deadline.timeIntervalSinceNow
+                if remain <= 0 {
+                    self.sleepRemainingMinutes = 0
+                    self.sleepDeadline = nil
+                    self.onFinished = nil
+                    self.stop()
+                    return
+                }
+                self.sleepRemainingMinutes = max(1, Int(ceil(remain / 60)))
+            }
+        }
+    }
+
+    // MARK: - Edge 在线语音
+
+    /// 微软 Edge 神经网络语音合成（WebSocket，返回 MP3 数据）
+    private static func edgeSynthesize(text: String, voice: String) async throws -> Data {
+        let token = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+        let gec = edgeGECToken(trustedToken: token)
+        let connectionId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        var components = URLComponents(string: "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1")!
+        components.queryItems = [
+            URLQueryItem(name: "TrustedClientToken", value: token),
+            URLQueryItem(name: "Sec-MS-GEC", value: gec),
+            URLQueryItem(name: "Sec-MS-GEC-Version", value: "1-143.0.3650.75"),
+            URLQueryItem(name: "ConnectionId", value: connectionId)
+        ]
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 20
+        request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
+                         forHTTPHeaderField: "User-Agent")
+        request.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
+        let task = URLSession.shared.webSocketTask(with: request)
+        task.resume()
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+        let timestamp = edgeTimestamp()
+        let config = "X-Timestamp:\(timestamp)\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
+        try await task.send(.string(config))
+        let escaped = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='zh-CN'><voice name='\(voice)'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>\(escaped)</prosody></voice></speak>"
+        let requestId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let ssmlMessage = "X-RequestId:\(requestId)\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:\(timestamp)Z\r\nPath:ssml\r\n\r\n\(ssml)"
+        try await task.send(.string(ssmlMessage))
+        var audio = Data()
+        while true {
+            let message = try await task.receive()
+            switch message {
+            case .data(let data):
+                guard data.count > 2 else { continue }
+                let headerLength = Int(data[0]) << 8 | Int(data[1])
+                if data.count > 2 + headerLength {
+                    audio.append(data.subdata(in: (2 + headerLength)..<data.count))
+                }
+            case .string(let string):
+                if string.contains("Path:turn.end") {
+                    guard audio.count > 1000 else {
+                        throw BaiduTTSError(message: "Edge 语音返回异常，请稍后再试")
+                    }
+                    return audio
+                }
+            @unknown default:
+                continue
+            }
+        }
+    }
+
+    private static func edgeTimestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'"
+        return formatter.string(from: Date())
+    }
+
+    /// Sec-MS-GEC：Windows 文件时间（取整到 5 分钟）拼接 token 的 SHA256
+    private static func edgeGECToken(trustedToken: String) -> String {
+        var ticks = Date().timeIntervalSince1970 + 11644473600
+        ticks -= ticks.truncatingRemainder(dividingBy: 300)
+        let ticks100ns = Int64(ticks * 10_000_000)
+        let digest = SHA256.hash(data: Data("\(ticks100ns)\(trustedToken)".utf8))
+        return digest.map { String(format: "%02X", $0) }.joined()
     }
 
     // MARK: - 百度自定义 Key（官方接口）

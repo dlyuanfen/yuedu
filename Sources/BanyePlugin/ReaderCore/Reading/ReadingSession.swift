@@ -181,11 +181,11 @@ public final class ReadingSession: ObservableObject {
         }
     }
 
-    /// 后台预取相邻章正文并预计算分页，跨章翻页时直接命中缓存。
+    /// 后台预加载后续三章与上一章正文并预计算分页，连续翻章直接命中缓存。
     private func prefetchAdjacent(chapter: Int, layout: PageLayout) {
         prefetchTask?.cancel()
         prefetchTask = Task(priority: .userInitiated) {
-            for index in [chapter + 1, chapter - 1] where (0..<chapterCount).contains(index) {
+            for index in [chapter + 1, chapter + 2, chapter + 3, chapter - 1] where (0..<chapterCount).contains(index) {
                 guard !Task.isCancelled else { return }
                 let key = cacheKey(index, layout)
                 if paginationCache[key] != nil { continue }
@@ -200,7 +200,7 @@ public final class ReadingSession: ObservableObject {
                 // 只保留当前章 ±1 的分页缓存，防内存膨胀
                 paginationCache = paginationCache.filter { entry in
                     guard let ch = Int(entry.key.prefix(while: { $0 != "|" })) else { return false }
-                    return abs(ch - chapterIndex) <= 1
+                    return ch >= chapterIndex - 1 && ch <= chapterIndex + 3
                 }
             }
         }
@@ -220,7 +220,7 @@ public final class ReadingSession: ObservableObject {
             let text = try await request.task.value
             if requests[index]?.id == request.id {
                 requests[index] = nil
-                if abs(index - chapterIndex) <= 1 { contents[index] = text }
+                if index >= chapterIndex - 1 && index <= chapterIndex + 3 { contents[index] = text }
             }
             return text
         } catch {
@@ -230,8 +230,8 @@ public final class ReadingSession: ObservableObject {
     }
 
     private func trimCache() {
-        contents = contents.filter { abs($0.key - chapterIndex) <= 1 }
-        for index in Array(requests.keys) where abs(index - chapterIndex) > 1 {
+        contents = contents.filter { $0.key >= chapterIndex - 1 && $0.key <= chapterIndex + 3 }
+        for index in Array(requests.keys) where index < chapterIndex - 1 || index > chapterIndex + 3 {
             requests.removeValue(forKey: index)?.task.cancel()
         }
     }

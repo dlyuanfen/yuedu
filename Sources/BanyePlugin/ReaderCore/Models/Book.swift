@@ -16,6 +16,8 @@ public struct SearchBook: Sendable, Identifiable, Hashable {
     public var latestChapterTitle: String?
     public var tocUrl: String = ""
     public var originOrder: Int = 0
+    /// 本次搜索该书源响应耗时（毫秒，1.6.9 测速排序；0=未知）
+    public var responseMs: Int = 0
 
     public init() {}
 

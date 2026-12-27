@@ -16,4 +16,12 @@ https://raw.githubusercontent.com/dlyuanfen/yuedu/main/book-sources.json
 
 <!-- retrigger 1.5.7 runner capacity 2 -->
 
-<!-- retrigger 1.6.8 runner capacity -->
+## 1.6.9 更新
+
+- 新增 Edge 在线语音听书（微软神经网络语音，免费无需 Key，六位发音人可选）。
+- 新增自动换源：当前书源章节加载失败或为空时，自动切换至其他同名书源继续阅读（可在阅读设置中关闭）。
+- 新增听书定时关闭（15/30/45/60/90 分钟）。
+- 章节预加载扩至后续三章，连续翻章直接命中缓存。
+- 书源测速排序：搜索与换源时按书源响应耗时排序，响应较快的书源优先，并显示耗时。
+
+未经手机验证。

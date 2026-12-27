@@ -159,7 +159,7 @@ public final class SearchModel: ObservableObject {
     }
 
     private func runSearch(keyword: String, sources: [BookSource], maxConcurrent: Int, generation: UUID) async {
-        await withTaskGroup(of: (BookSource, [SearchBook]?).self) { group in
+        await withTaskGroup(of: (BookSource, [SearchBook]?, Int).self) { group in
             var iterator = sources.makeIterator()
             var running = 0
 
@@ -171,12 +171,12 @@ public final class SearchModel: ObservableObject {
                 running += 1
             }
 
-            while let (source, books) = await group.next() {
+            while let (source, books, ms) = await group.next() {
                 if Task.isCancelled || self.generation != generation { group.cancelAll(); break }
 
                 pendingSearched += 1
                 if let books {
-                    merge(books, from: source)
+                    merge(books, from: source, responseMs: ms)
                 } else {
                     pendingFailed += 1
                 }
@@ -195,7 +195,8 @@ public final class SearchModel: ObservableObject {
 
     /// 单书源搜索，失败返回 nil（不抛出，避免中断整个 group）。
     /// 整体上限 9 秒：JS 同步请求等绕过 HTTP 超时的路径也不能占槽太久。
-    private static func searchOne(source: BookSource, keyword: String) async -> (BookSource, [SearchBook]?) {
+    private static func searchOne(source: BookSource, keyword: String) async -> (BookSource, [SearchBook]?, Int) {
+        let started = Date()
         await withTaskGroup(of: [SearchBook]?.self) { group in
             group.addTask {
                 do {
@@ -214,13 +215,14 @@ public final class SearchModel: ObservableObject {
                 group.cancelAll()
                 break
             }
-            return (source, outcome)
+            return (source, outcome, Int(Date().timeIntervalSince(started) * 1000))
         }
     }
 
     /// 合并单书源结果到聚合列表
-    private func merge(_ books: [SearchBook], from source: BookSource) {
-        for book in books.prefix(50) {
+    private func merge(_ books: [SearchBook], from source: BookSource, responseMs: Int) {
+        for var book in books.prefix(50) {
+            book.responseMs = responseMs
             // 过滤明显无效结果
             guard !book.name.isEmpty, !book.bookUrl.isEmpty else { continue }
             let key = "\(book.name)|\(book.author)"
@@ -260,6 +262,14 @@ public final class SearchModel: ObservableObject {
     }
 
     private func flush() {
+        // 1.6.9 书源测速排序：同一本书的书源按本次响应耗时快→慢
+        for i in pending.indices {
+            pending[i].origins.sort {
+                let l = $0.responseMs > 0 ? $0.responseMs : Int.max
+                let r = $1.responseMs > 0 ? $1.responseMs : Int.max
+                return l < r
+            }
+        }
         lastFlush = Date()
         searchedCount = pendingSearched
         failedCount = pendingFailed
