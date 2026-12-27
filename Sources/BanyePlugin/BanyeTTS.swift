@@ -1,6 +1,5 @@
 import Foundation
 import AVFoundation
-import CryptoKit
 
 /// 听书源：链接模板型。模板占位符：
 /// - `{{speakText}}` 正文（自动 URL 编码）
@@ -382,13 +381,13 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     /// 微软 Edge 神经网络语音合成（WebSocket，返回 MP3 数据）
     private static func edgeSynthesize(text: String, voice: String) async throws -> Data {
         let token = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-        let gec = edgeGECToken(trustedToken: token)
+        let gec = EdgeGEC.token(trustedToken: token)
         let connectionId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         var components = URLComponents(string: "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1")!
         components.queryItems = [
             URLQueryItem(name: "TrustedClientToken", value: token),
             URLQueryItem(name: "Sec-MS-GEC", value: gec),
-            URLQueryItem(name: "Sec-MS-GEC-Version", value: "1-143.0.3650.75"),
+            URLQueryItem(name: "Sec-MS-GEC-Version", value: "2-143.0.3650.75"),
             URLQueryItem(name: "ConnectionId", value: connectionId)
         ]
         var request = URLRequest(url: components.url!)
@@ -396,6 +395,9 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
                          forHTTPHeaderField: "User-Agent")
         request.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
+        request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
+        let muid = (0..<16).map { _ in String(format: "%02X", UInt8.random(in: 0...255)) }.joined()
+        request.setValue("muid=\(muid);", forHTTPHeaderField: "Cookie")
         let task = URLSession.shared.webSocketTask(with: request)
         task.resume()
         defer { task.cancel(with: .normalClosure, reason: nil) }
@@ -439,15 +441,6 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'"
         return formatter.string(from: Date())
-    }
-
-    /// Sec-MS-GEC：Windows 文件时间（取整到 5 分钟）拼接 token 的 SHA256
-    private static func edgeGECToken(trustedToken: String) -> String {
-        var ticks = Date().timeIntervalSince1970 + 11644473600
-        ticks -= ticks.truncatingRemainder(dividingBy: 300)
-        let ticks100ns = Int64(ticks * 10_000_000)
-        let digest = SHA256.hash(data: Data("\(ticks100ns)\(trustedToken)".utf8))
-        return digest.map { String(format: "%02X", $0) }.joined()
     }
 
     // MARK: - 百度自定义 Key（官方接口）

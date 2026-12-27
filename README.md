@@ -16,6 +16,12 @@ https://raw.githubusercontent.com/dlyuanfen/yuedu/main/book-sources.json
 
 <!-- retrigger 1.5.7 runner capacity 2 -->
 
+## 1.6.10 更新
+
+- 修复 Edge 在线语音听书请求失败：微软已将 Sec-MS-GEC 校验升级至 v2 格式，旧版 token 被服务端拒绝（403），现已按新格式生成校验 token 并补齐请求头，恢复合成。
+
+未经手机验证。
+
 ## 1.6.9 更新
 
 - 新增 Edge 在线语音听书（微软神经网络语音，免费无需 Key，六位发音人可选）。
