@@ -1,10 +1,10 @@
 {
     "apiVersion": 1,
-    "changelog": "修复 GitHub 登录：授权页改插件内嵌网页打开（1.6.7 应用内 Safari 在宿主会把设置页一起关掉），不弹层不外部跳转，取消二次确认，等待授权返回自动继续。未经手机验证。",
-    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.8/banye.gnoixplugin",
+    "changelog": "新增 Edge 在线语音听书（六位发音人，免费无需 Key）、自动换源、听书定时关闭、章节预加载扩至后续三章、书源测速排序（快源优先）。未经手机验证。",
+    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.9/banye.gnoixplugin",
     "id": "banye",
     "name": "阅读",
-    "sha256": "87146de5ecf53fcb83a20a97230868a4f2d241704f2c4a4158c37955226f789c",
-    "size": 4936073,
-    "version": "1.6.8"
+    "sha256": "9dccaa193b059ef2d62c6dc2db1e6a45eb3340c0dfe86fdbc91184f7423b8895",
+    "size": 4974545,
+    "version": "1.6.9"
 }
