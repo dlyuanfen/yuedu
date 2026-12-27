@@ -197,7 +197,7 @@ public final class SearchModel: ObservableObject {
     /// 整体上限 9 秒：JS 同步请求等绕过 HTTP 超时的路径也不能占槽太久。
     private static func searchOne(source: BookSource, keyword: String) async -> (BookSource, [SearchBook]?, Int) {
         let started = Date()
-        await withTaskGroup(of: [SearchBook]?.self) { group in
+        return await withTaskGroup(of: [SearchBook]?.self) { group in
             group.addTask {
                 do {
                     return try await WebBook.search(source: source, key: keyword, timeout: 6)
