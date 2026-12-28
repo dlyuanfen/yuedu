@@ -20,7 +20,7 @@ public final class BanyePluginEntry: NSObject, GnoixPluginEntryPoint {
 @MainActor
 public final class BanyeModule: GnoixModule {
     public static var descriptor: GnoixModuleDescriptor {
-        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.6.11")
+        GnoixModuleDescriptor(id: "banye", title: "阅读", iconSystemName: "book.fill", order: 51, version: "1.6.12")
     }
     public static var capabilities: Set<GnoixCapability> { [.backgroundAudio, .largeCache] }
     private var context: GnoixModuleContext?
@@ -44,7 +44,7 @@ public final class BanyeModule: GnoixModule {
     public func moduleWillUnload() { context = nil }
 }
 
-enum BanyePage: Int { case shelf, discover, search, sources, settings }
+enum BanyePage: Int { case shelf, discover, mine }
 
 /// 阅读页底栏显隐的内存状态。不用 @AppStorage：UserDefaults 写入 + 跨视图失效
 /// 会在进出阅读转场中途触发整树重绘，是香色昨晚卡顿/底栏抖动的同类问题。
@@ -73,23 +73,35 @@ struct BanyeRootView: View {
     @State private var pendingSearch: String?
     @State private var showSearch = false
     @State private var showSources = false
-    @State private var showSettings = false
     @ObservedObject private var chrome = BanyeChromeState.shared
 
     var body: some View {
         ZStack {
-            pageView(.shelf) { BookshelfView(onDiscover: { page = .discover }) }
+            pageView(.shelf) {
+                BookshelfView(
+                    onDiscover: { page = .discover },
+                    onSearch: { showSearch = true },
+                    onSources: { showSources = true },
+                    onMine: { page = .mine }
+                )
+            }
             pageView(.discover) {
                 DiscoverView { keyword in pendingSearch = keyword; showSearch = true }
             }
-        }
-        // 顶部导航毛玻璃：safeAreaInset 让书架/发现内容向上滑时从导航栏
-        // 底下穿过，被 topBar 的 material 背景模糊遮住，不与导航文字重叠看清。
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if chrome.detailOpenCount == 0 { topBar }
+            pageView(.mine) {
+                SettingsView(embedded: true)
+            }
         }
         .background(Color(light: .white, dark: .black).ignoresSafeArea())
-        // 搜索向上弹出 sheet，下拉关闭（按用户视频），不做整页跳转
+        // 底部悬浮毛玻璃胶囊标签栏（效果图）：书架 / 发现 / 我的，无听书
+        .overlay(alignment: .bottom) {
+            if chrome.detailOpenCount == 0 {
+                bottomTabBar
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 6)
+            }
+        }
+        // 搜索向上弹出 sheet，下拉关闭，不做整页跳转
         .sheet(isPresented: $showSearch) {
             SearchView(pendingKeyword: $pendingSearch, onBack: { showSearch = false })
                 .environmentObject(BookSourceRepository.shared)
@@ -98,17 +110,9 @@ struct BanyeRootView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        // 设置/书源和搜索一样向上弹出 sheet、下拉关闭
+        // 书源和搜索一样向上弹出 sheet、下拉关闭
         .sheet(isPresented: $showSources) {
             BookSourceView()
-                .environmentObject(BookSourceRepository.shared)
-                .environmentObject(BookshelfRepository.shared)
-                .environmentObject(DownloadManager.shared)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
                 .environmentObject(BookSourceRepository.shared)
                 .environmentObject(BookshelfRepository.shared)
                 .environmentObject(DownloadManager.shared)
@@ -126,8 +130,7 @@ struct BanyeRootView: View {
 
     @ViewBuilder
     private func pageView<Content: View>(_ p: BanyePage, @ViewBuilder content: () -> Content) -> some View {
-        // 只挂载访问过的页面：五页全常驻会让每次重绘/转场都布局全部页面，
-        // 是进入阅读卡顿的来源之一。访问过后保持挂载，保住各页状态。
+        // 只挂载访问过的页面，访问过后保持挂载，保住各页状态。
         if visited.contains(p) {
             content()
                 .opacity(page == p ? 1 : 0)
@@ -136,73 +139,48 @@ struct BanyeRootView: View {
         }
     }
 
-    // 顶部小导航（按用户视频）：左小搜索圆、中间小分段书架/发现（无书海）、
-    // 右上小胶囊（网格+···），原小房子内容全部集成到右上角菜单。
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            Button { showSearch = true } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color(.secondarySystemBackground).opacity(0.32)))
-            }
-            .foregroundStyle(.primary)
-            .accessibilityLabel("搜索")
-            Spacer()
-            HStack(spacing: 2) {
-                segmentButton("书架", .shelf)
-                segmentButton("发现", .discover)
-            }
-            .padding(3)
-            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.32)))
-            Spacer()
-            HStack(spacing: 16) {
-                // 四格图标：书架列表模式选择（网格/列表切换），不是菜单
-                Button { chrome.shelfListMode.toggle() } label: {
-                    Image(systemName: chrome.shelfListMode ? "list.bullet" : "square.grid.2x2")
-                        .font(.system(size: 16, weight: .medium))
-                }
-                .accessibilityLabel(chrome.shelfListMode ? "切换为网格" : "切换为列表")
-                // 三个点：选项菜单
-                Menu {
-                    Button { showSources = true } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
-                    Button {
-                        page = .shelf
-                        chrome.importRequest += 1
-                    } label: { Label("本地导入 TXT/EPUB", systemImage: "square.and.arrow.down") }
-                    Button { showSettings = true } label: { Label("设置", systemImage: "gearshape") }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 19))
-                }
-                .accessibilityLabel("更多选项")
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Capsule().fill(Color(.secondarySystemBackground).opacity(0.32)))
+    private var bottomTabBar: some View {
+        HStack(spacing: 4) {
+            tabButton("书架", icon: "books.vertical.fill", .shelf)
+            tabButton("发现", icon: "safari", .discover)
+            tabButton("我的", icon: "person.fill", .mine)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 3)
-        // 毛玻璃背景延伸到状态栏：内容滑到导航栏底下被模糊，
-        // 只透出色块、看不清文字封面（按用户参考视频）。
+        .padding(6)
         .background {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Color(light: .white, dark: .black).opacity(0.05)
-            }
-            .ignoresSafeArea(edges: .top)
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule(style: .continuous)
+                    .fill(Color(light: .white, dark: .black).opacity(0.35)))
+                .overlay(Capsule(style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.14), radius: 18, x: 0, y: 6)
         }
     }
 
-    private func segmentButton(_ title: String, _ p: BanyePage) -> some View {
-        Button { page = p } label: {
-            Text(title)
-                .font(.system(size: 14, weight: page == p ? .semibold : .regular))
-                .foregroundStyle(page == p ? Color.primary : Color.secondary)
-                .padding(.horizontal, 16)
-                .frame(height: 27)
-                .background(Capsule().fill(page == p ? Color(.systemBackground) : Color.clear))
-                .shadow(color: page == p ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+    private func tabButton(_ title: String, icon: String, _ p: BanyePage) -> some View {
+        let selected = page == p
+        return Button {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { page = p }
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .medium))
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+            }
+            .foregroundStyle(selected ? Color.blue : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background {
+                if selected {
+                    Capsule(style: .continuous)
+                        .fill(Color.blue.opacity(0.13))
+                }
+            }
+            .contentShape(Capsule(style: .continuous))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

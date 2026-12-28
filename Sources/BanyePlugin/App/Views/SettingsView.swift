@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 /// 阅读排版键与 `ReaderView` 共用同一批 `reader.*`，改动即时反映到阅读器；
 /// 缓存大小与清理复用 `BookshelfRepository` 已有能力。
 struct SettingsView: View {
+    /// 作为底部「我的」标签页嵌入时为 true：不做下拉关闭的边缘返回，标题显示「我的」
+    var embedded = false
     @EnvironmentObject private var shelf: BookshelfRepository
     @EnvironmentObject private var sourceRepo: BookSourceRepository
     @EnvironmentObject private var downloader: DownloadManager
@@ -55,14 +57,17 @@ struct SettingsView: View {
                 resetSection
                 aboutSection
             }
-            .edgeSwipeBack { dismiss() }
+            .modifier(EmbeddedEdgeSwipe(enabled: !embedded) { dismiss() })
             .onAppear { githubBackup.resumePendingLoginIfNeeded() }
             // 1.6.6：从浏览器授权切回时页面可能不重走 onAppear，回前台就恢复轮询
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 githubBackup.resumePendingLoginIfNeeded()
             }
-            .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(embedded ? "我的" : "设置")
+            .navigationBarTitleDisplayMode(embedded ? .large : .inline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if embedded { Color.clear.frame(height: 96) }
+            }
             .task { await recalcCache() }
             .onChange(of: backgroundPickerItem) { _, item in
                 guard let item else { return }
@@ -618,6 +623,20 @@ private struct AuthWebViewRepresentable: UIViewRepresentable {
                 webView.load(URLRequest(url: target))
             }
             return nil
+        }
+    }
+}
+
+
+/// 嵌入标签页时关闭边缘返回，避免误关整个插件页。
+private struct EmbeddedEdgeSwipe: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        if enabled {
+            content.edgeSwipeBack(action)
+        } else {
+            content
         }
     }
 }
