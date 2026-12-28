@@ -19,6 +19,9 @@ jobs:
           path: Gnoix
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Decode app icon
+        working-directory: banye-gnoix-plugin
+        run: base64 -D -i Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png.b64 -o Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
       - name: Generate project
         working-directory: banye-gnoix-plugin
         run: xcodegen generate --spec project.yml
