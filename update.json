@@ -1,10 +1,10 @@
 {
     "apiVersion": 1,
-    "changelog": "界面质感第一批：书架封面圆角与柔和投影、已读进度毛玻璃胶囊；阅读底栏五键改为毛玻璃悬浮胶囊；应用图标更换为软陶风格。整页翻页、搜索弹出下拉关闭与既有设置保持不变。",
-    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.11/banye.gnoixplugin",
+    "changelog": "书架界面按新版设计重构：整体布局与图标对齐效果图，底部导航精简，右上角提供书架排版切换。整页翻页、搜索弹出下拉关闭与既有设置保持不变。",
+    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.12/banye.gnoixplugin",
     "id": "banye",
     "name": "阅读",
-    "sha256": "991132533bc6fa4fb2c67b55aaf3da191ab551f2409e2ae4d2e1fc0779c09111",
-    "size": 4985261,
-    "version": "1.6.11"
+    "sha256": "f590b64f9ae49a088573fc048ea05aa1781b0f27e9289c00e075edf2e1ccb564",
+    "size": 5035885,
+    "version": "1.6.12"
 }
