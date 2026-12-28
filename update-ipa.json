@@ -1,10 +1,10 @@
 {
     "apiVersion": 1,
-    "changelog": "修复 Edge 在线语音听书：适配微软语音服务 Sec-MS-GEC v2 校验，恢复六位发音人正常播放；自动换源、听书定时、章节预加载与书源测速排序保持不变。",
-    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.10/yuedu.ipa",
+    "changelog": "界面质感第一批：书架封面圆角与柔和投影、已读进度毛玻璃胶囊；阅读底栏五键改为毛玻璃悬浮胶囊；应用图标更换为软陶风格。整页翻页、搜索弹出下拉关闭与既有设置保持不变。",
+    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.11/yuedu.ipa",
     "id": "banye",
     "name": "阅读",
-    "sha256": "567908338528b525cbebef36f1f1351dd960aedc92ee06b07363f0ec74caecfb",
-    "size": 5411961,
-    "version": "1.6.10"
+    "sha256": "8f7d30917e93d86f87e8590e0d1a80fe237d0f6720050992bf8eda6582d71054",
+    "size": 6611367,
+    "version": "1.6.11"
 }
