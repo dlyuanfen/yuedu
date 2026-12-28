@@ -148,7 +148,8 @@ struct BookshelfView: View {
                         HStack(spacing: 14) {
                             BookCover(url: item.book.displayCover, width: 52, height: 73,
                                       fallbackText: item.book.name)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .shadow(color: .black.opacity(0.14), radius: 6, x: 0, y: 3)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.book.name).font(.system(size: 17))
                                     .foregroundStyle(.primary).lineLimit(1)
@@ -179,11 +180,13 @@ struct BookshelfView: View {
                 BookCover(url: item.book.displayCover, width: width, height: width * 1.4,
                           fallbackText: item.book.name)
                 Text(item.progress > 0 ? "已读 \(Int(item.progress * 100))%" : "未读")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 2)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(Color.black.opacity(0.28), in: Capsule())
                     .padding(.leading, 6)
-                    .padding(.bottom, 5)
+                    .padding(.bottom, 6)
                 if item.hasUpdate {
                     // 1.6.3 更新红点在封面右下角
                     VStack {
@@ -198,9 +201,10 @@ struct BookshelfView: View {
                 }
             }
             .frame(width: width, height: width * 1.4)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.16), radius: 8, x: 0, y: 4)
             Text(item.book.name)
-                .font(.system(size: 15))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .frame(width: width, alignment: .leading)

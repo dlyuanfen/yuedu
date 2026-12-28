@@ -16,11 +16,14 @@ https://raw.githubusercontent.com/dlyuanfen/yuedu/main/book-sources.json
 
 <!-- retrigger 1.5.7 runner capacity 2 -->
 
+## 1.6.11 更新
+
+- 界面质感升级（第一批）：书架封面圆角与柔和投影、已读进度胶囊；阅读页底栏五键改为毛玻璃悬浮胶囊；应用图标换为 3D 软陶风格。白底、整页翻页、搜索弹出下拉关闭与既有设置保持不变。
+
 ## 1.6.10 更新
 
 - 修复 Edge 在线语音听书请求失败：微软已将 Sec-MS-GEC 校验升级至 v2 格式，旧版 token 被服务端拒绝（403），现已按新格式生成校验 token 并补齐请求头，恢复合成。
 
-未经手机验证。
 
 ## 1.6.9 更新
 
@@ -30,4 +33,3 @@ https://raw.githubusercontent.com/dlyuanfen/yuedu/main/book-sources.json
 - 章节预加载扩至后续三章，连续翻章直接命中缓存。
 - 书源测速排序：搜索与换源时按书源响应耗时排序，响应较快的书源优先，并显示耗时。
 
-未经手机验证。

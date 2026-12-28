@@ -965,7 +965,7 @@ struct ReaderView: View {
         .background(Color.white)
     }
 
-    /// 底栏（白色背景）：上一章/进度条/下一章 + 目录/听书/翻页/设置（缓存仍在顶栏···里原样）
+    /// 底栏（毛玻璃悬浮胶囊）：上一章/进度条/下一章 + 目录/听书/翻页/夜间/设置（缓存仍在顶栏···里原样）
     private var bottomBar: some View {
         VStack(spacing: DS.Spacing.md) {
             HStack(spacing: DS.Spacing.md) {
@@ -1010,11 +1010,16 @@ struct ReaderView: View {
                 bottomBarButton("设置", "textformat.size") { showSettings = true }
             }
         }
-        .foregroundStyle(.black)
+        .foregroundStyle(.primary)
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.top, DS.Spacing.md)
-        .padding(.bottom, 28)
-        .background(Color.white)
+        .padding(.bottom, DS.Spacing.md)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
+        .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 
     private func bottomBarButton(_ title: String, _ icon: String,
@@ -1024,10 +1029,10 @@ struct ReaderView: View {
                 Image(systemName: icon).font(.system(size: 20))
                 Text(title).font(.caption2)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.black)
+        .foregroundStyle(.primary)
         .accessibilityLabel(title)
     }
 
