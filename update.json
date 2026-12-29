@@ -1,10 +1,10 @@
 {
     "apiVersion": 1,
-    "changelog": "界面质感第二批：书架浮动磨砂胶囊导航、阅读页顶部小胶囊与底部五键厚玻璃、设置分组列表与彩色图标块。搜索弹出下拉关闭、整页翻页与既有设置保持不变。",
-    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.13/banye.gnoixplugin",
+    "changelog": "阅读页新增中间下拉返回书架手势：整页跟手下移并轻微缩放，拖过阈值松手返回，快速下甩同样有效；未拖够弹簧弹回，进度照常保存。横滑翻页、点击控制层、长按选文与既有数据保持不变。",
+    "downloadURL": "https://github.com/dlyuanfen/yuedu/releases/download/v1.6.14/banye.gnoixplugin",
     "id": "banye",
     "name": "阅读",
-    "sha256": "dccc27a4e1414684fc3633db79b5d3ba6d805c1b64c3fb373daa831208914f51",
-    "size": 5041782,
-    "version": "1.6.13"
+    "sha256": "685737707945b7b9636d004a21cb670e3800ce06a0eaf6c7ee7ffdfbf255d21b",
+    "size": 5062395,
+    "version": "1.6.14"
 }
