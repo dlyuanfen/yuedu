@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/dlyuanfen/yuedu/main/book-sources.json
 
 构建：GitHub Actions（macos-15）自动构建，产物 artifact `banye-gnoixplugin` 与 `yuedu-ipa`（1.5.7，分页铺满+页脚内缩）。
 
-<!-- retrigger 1.6.14 runner capacity 1 -->
+<!-- retrigger 1.6.14 runner capacity 2 -->
 
 ## 1.6.14 更新
 
