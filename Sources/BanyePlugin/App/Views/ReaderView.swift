@@ -889,7 +889,7 @@ struct ReaderView: View {
     private func toggleControls() {
         guard settlingOffset == nil, !showCopyActions,
               !showSettings, !showCatalog, !showBookmarks, !showSourceSwitch else { return }
-        withAnimation(reduceMotion ? nil : DS.Motion.quick) { showControls.toggle() }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) { showControls.toggle() }
     }
 
     private var controlOverlay: some View {
@@ -910,13 +910,17 @@ struct ReaderView: View {
 
     /// 顶栏（白色背景）：左返回+书名，右换源胶囊 + ···（详情/书签/复制/缓存）
     private var topBar: some View {
-        HStack(spacing: DS.Spacing.lg) {
+        HStack(spacing: 10) {
             Button { shelf.flush(); dismiss() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
                     Text(book.name).font(.headline).lineLimit(1)
                 }
-            }.accessibilityLabel("退出阅读")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("退出阅读")
             // 1.6.3 顶栏书名旁改为自动滚屏按钮（夜间模式移到底栏）；
             // 点开弹一个非常小的小窗调速度，点开始小窗缩放回去
             Button {
@@ -926,14 +930,20 @@ struct ReaderView: View {
             } label: {
                 Image(systemName: autoTurning ? "pause.circle.fill" : "text.line.first.and.arrowtriangle.forward")
                     .font(.system(size: 19))
-                    .foregroundStyle(autoTurning ? DS.accent : Color.black.opacity(0.75))
-            }.accessibilityLabel("自动滚屏")
+                    .foregroundStyle(autoTurning ? DS.highlight : Color.primary.opacity(0.78))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("自动滚屏")
             Spacer()
             Button { showSourceSwitch = true } label: {
                 Text("换源").font(.subheadline.weight(.medium))
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.black.opacity(0.06), in: Capsule())
-            }.accessibilityLabel("换源")
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("换源")
             Menu {
                 Button { showBookDetail = true } label: { Label("书籍详情", systemImage: "info.circle") }
                 Button { showBookmarks = true } label: { Label("书签列表", systemImage: "bookmark") }
@@ -955,14 +965,17 @@ struct ReaderView: View {
                     } label: { Label("缓存", systemImage: "arrow.down.to.line") }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium))
+                Image(systemName: "ellipsis").font(.system(size: 19, weight: .semibold))
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
             }.accessibilityLabel("更多")
         }
-        .foregroundStyle(.black)
-        .padding(.horizontal, DS.Spacing.lg)
-        .padding(.vertical, DS.Spacing.md)
-        .padding(.top, 44) // 1.5.17 全屏后顶栏避开刘海，白底仍铺到顶（不用 safeAreaPadding，根视图已忽略顶部安全区时其值为 0）
-        .background(Color.white)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .frame(height: 56)
+        .frostedChrome(radius: 28, material: .thinMaterial)
+        .padding(.horizontal, 16)
+        .padding(.top, 50) // 全屏根视图忽略顶部安全区，胶囊下移避开刘海/灵动岛
     }
 
     /// 底栏（毛玻璃悬浮胶囊）：上一章/进度条/下一章 + 目录/听书/翻页/夜间/设置（缓存仍在顶栏···里原样）
@@ -997,13 +1010,14 @@ struct ReaderView: View {
             }
             HStack(spacing: 0) {
                 bottomBarButton("目录", "list.bullet") { showCatalog = true }
-                bottomBarButton("听书", tts.isSpeaking && !tts.isPaused ? "headphones.circle.fill" : "headphones") {
+                bottomBarButton("听书", tts.isSpeaking && !tts.isPaused ? "headphones.circle.fill" : "headphones", selected: tts.isSpeaking) {
                     showTTS = true
                 }
                 bottomBarButton("翻页", "rectangle.on.rectangle") { showPageTurn = true }
                 // 1.6.3 底栏五个：目录/听书/翻页/夜间/设置
                 bottomBarButton(isDarkEffective ? "日间" : "夜间",
-                                isDarkEffective ? "sun.max.fill" : "moon.fill") {
+                                isDarkEffective ? "sun.max.fill" : "moon.fill",
+                                selected: isDarkEffective) {
                     var tx = Transaction(); tx.animation = nil
                     withTransaction(tx) { darkMode = isDarkEffective ? "light" : "dark" }
                 }
@@ -1014,26 +1028,26 @@ struct ReaderView: View {
         .padding(.horizontal, DS.Spacing.lg)
         .padding(.top, DS.Spacing.md)
         .padding(.bottom, DS.Spacing.md)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
-        .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
-        .padding(.horizontal, 12)
+        .frostedChrome(radius: 32, material: .regularMaterial)
+        .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
 
     private func bottomBarButton(_ title: String, _ icon: String,
+                                 selected: Bool = false,
                                  action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 20))
-                Text(title).font(.caption2)
+                Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                Text(title).font(.caption2.weight(selected ? .semibold : .regular))
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
+        .buttonStyle(.pressable)
+        .foregroundStyle(selected ? DS.highlight : Color.primary)
         .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - 听书面板

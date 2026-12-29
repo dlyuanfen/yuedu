@@ -45,9 +45,9 @@ enum DS {
     // MARK: - 动效
 
     enum Motion {
-        static let quick: Animation = .easeOut(duration: 0.18)
+        static let quick: Animation = .spring(response: 0.3, dampingFraction: 0.9)
         static let standard: Animation = .spring(response: 0.35, dampingFraction: 0.85)
-        static let gentle: Animation = .easeInOut(duration: 0.25)
+        static let gentle: Animation = .spring(response: 0.4, dampingFraction: 1.0)
     }
 
     // MARK: - 品牌色
@@ -152,7 +152,60 @@ struct AppBackground: View {
 /// 兼容旧名：发现页曾用 DiscoverBackground，现统一为 AppBackground。
 typealias DiscoverBackground = AppBackground
 
+/// 浮动功能层的磨砂玻璃：系统材质负责真实模糊，薄高光渐变只补边缘折射感。
+/// 只用于顶栏、底栏等 chrome，不用于正文或内容卡片，避免浅色叠浅色发糊。
+struct FrostedChromeStyle: ViewModifier {
+    var radius: CGFloat = 28
+    var material: Material = .thinMaterial
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    shape.fill(material)
+                    shape.fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.30), Color.white.opacity(0.08)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
+                }
+            }
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.85), Color.white.opacity(0.18)],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            )
+            .shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8)
+    }
+}
+
+/// 按下即反馈：轻微缩放与变淡，松手以弹簧回到原位。
+struct PressableButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.85),
+                       value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressableButtonStyle {
+    static var pressable: PressableButtonStyle { PressableButtonStyle() }
+}
+
 extension View {
+    func frostedChrome(radius: CGFloat = 28,
+                       material: Material = .thinMaterial) -> some View {
+        modifier(FrostedChromeStyle(radius: radius, material: material))
+    }
+
     func cardStyle(padding: CGFloat = DS.Spacing.md) -> some View {
         modifier(CardStyle(padding: padding))
     }

@@ -9,8 +9,6 @@ import UniformTypeIdentifiers
 /// 阅读排版键与 `ReaderView` 共用同一批 `reader.*`，改动即时反映到阅读器；
 /// 缓存大小与清理复用 `BookshelfRepository` 已有能力。
 struct SettingsView: View {
-    /// 作为底部「我的」标签页嵌入时为 true：不做下拉关闭的边缘返回，标题显示「我的」
-    var embedded = false
     @EnvironmentObject private var shelf: BookshelfRepository
     @EnvironmentObject private var sourceRepo: BookSourceRepository
     @EnvironmentObject private var downloader: DownloadManager
@@ -48,26 +46,30 @@ struct SettingsView: View {
         ZStack {
         NavigationStack {
             Form {
-                readingSection
-                startupSection
-                storageSection
-                sourceSection
-                backupSection
-                githubBackupSection
-                resetSection
-                aboutSection
+                readingSection.listRowBackground(DS.card)
+                startupSection.listRowBackground(DS.card)
+                storageSection.listRowBackground(DS.card)
+                sourceSection.listRowBackground(DS.card)
+                backupSection.listRowBackground(DS.card)
+                githubBackupSection.listRowBackground(DS.card)
+                resetSection.listRowBackground(DS.card)
+                aboutSection.listRowBackground(DS.card)
             }
-            .modifier(EmbeddedEdgeSwipe(enabled: !embedded) { dismiss() })
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .background(DS.canvas)
+            .contentMargins(.top, 76, for: .scrollContent)
+            .environment(\.defaultMinListRowHeight, 52)
+            .overlay(alignment: .top) { settingsHeader }
+            .edgeSwipeBack { dismiss() }
             .onAppear { githubBackup.resumePendingLoginIfNeeded() }
             // 1.6.6：从浏览器授权切回时页面可能不重走 onAppear，回前台就恢复轮询
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 githubBackup.resumePendingLoginIfNeeded()
             }
-            .navigationTitle(embedded ? "我的" : "设置")
-            .navigationBarTitleDisplayMode(embedded ? .large : .inline)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if embedded { Color.clear.frame(height: 96) }
-            }
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .task { await recalcCache() }
             .onChange(of: backgroundPickerItem) { _, item in
                 guard let item else { return }
@@ -140,26 +142,65 @@ struct SettingsView: View {
         }
     }
 
+    private var settingsHeader: some View {
+        ZStack {
+            Text("设置").font(.headline)
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("返回")
+                Spacer()
+                Color.clear.frame(width: 44, height: 44)
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 8)
+        .frame(height: 56)
+        .frostedChrome(radius: 28, material: .thinMaterial)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private func settingsLabel(_ title: String, _ icon: String, _ color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(title).foregroundStyle(.primary)
+        }
+    }
+
     // MARK: - 阅读排版
 
     private var readingSection: some View {
         Section("阅读") {
-            Picker("深色模式", selection: $darkMode) {
+            Picker(selection: $darkMode) {
                 Text("跟随系统").tag("system")
                 Text("浅色").tag("light")
                 Text("深色").tag("dark")
+            } label: {
+                settingsLabel("深色模式", "moon.fill", Color(hex: 0x7D6BD6))
             }
-            Picker("主题", selection: $themeId) {
+            Picker(selection: $themeId) {
                 ForEach(ReadTheme.all) { item in
                     Text(item.name).tag(item.id)
                 }
+            } label: {
+                settingsLabel("主题", "paintpalette.fill", DS.highlight)
             }
             .onChange(of: themeId) { _, newValue in
                 darkMode = (newValue == "night" || newValue == "black") ? "dark" : "light"
             }
-            stepperRow(title: "字号", value: $fontSize, range: 14...30, step: 1)
-            stepperRow(title: "行距", value: $lineSpacing, range: 2...20, step: 1)
-            stepperRow(title: "边距", value: $pageMargin, range: 10...44, step: 2)
+            stepperRow(title: "字号", icon: "textformat.size", color: DS.highlight, value: $fontSize, range: 14...30, step: 1)
+            stepperRow(title: "行距", icon: "arrow.up.and.down", color: Color(hex: 0x5B8DEF), value: $lineSpacing, range: 2...20, step: 1)
+            stepperRow(title: "边距", icon: "rectangle.inset.filled", color: DS.accent, value: $pageMargin, range: 10...44, step: 2)
             HStack {
                 Text("自定义背景")
                 Spacer()
@@ -173,18 +214,17 @@ struct SettingsView: View {
                 }
             }
             PhotosPicker(selection: $backgroundPickerItem, matching: .images) {
-                Label(backgroundStore.hasImage ? "更换背景图片" : "选择背景图片",
-                      systemImage: "photo")
+                settingsLabel(backgroundStore.hasImage ? "更换背景图片" : "选择背景图片", "photo.fill", Color(hex: 0x5B8DEF))
             }
             if backgroundStore.hasImage {
                 Button(role: .destructive) {
                     backgroundStore.clear()
                     toast = "已清除背景图片"
                 } label: {
-                    Label("清除背景图片", systemImage: "trash")
+                    settingsLabel("清除背景图片", "trash.fill", .red)
                 }
             }
-            Toggle("阅读时屏幕常亮", isOn: $keepScreenOn)
+            Toggle(isOn: $keepScreenOn) { settingsLabel("阅读时屏幕常亮", "sun.max.fill", Color(hex: 0xE0A32E)) }
         }
     }
 
@@ -192,7 +232,7 @@ struct SettingsView: View {
 
     private var startupSection: some View {
         Section {
-            Toggle("启动后自动续看", isOn: $autoResume)
+            Toggle(isOn: $autoResume) { settingsLabel("启动后自动续看", "play.fill", DS.accent) }
         } header: {
             Text("启动")
         } footer: {
@@ -265,12 +305,12 @@ struct SettingsView: View {
                     toast = "备份生成失败"
                 }
             } label: {
-                Label("备份全部数据", systemImage: "square.and.arrow.up")
+                settingsLabel("备份全部数据", "square.and.arrow.up.fill", DS.accent)
             }
             Button {
                 showImporter = true
             } label: {
-                Label("导入备份", systemImage: "square.and.arrow.down")
+                settingsLabel("导入备份", "square.and.arrow.down.fill", Color(hex: 0x5B8DEF))
             }
         } header: {
             Text("备份")
@@ -285,7 +325,7 @@ struct SettingsView: View {
         Section {
             if githubBackup.isLoggedIn {
                 HStack {
-                    Label("已登录 GitHub", systemImage: "person.crop.circle.badge.checkmark")
+                    settingsLabel("已登录 GitHub", "person.crop.circle.badge.checkmark", Color(hex: 0x24292F))
                     Spacer()
                     Text(githubBackup.username ?? "")
                         .foregroundStyle(.secondary)
@@ -293,16 +333,16 @@ struct SettingsView: View {
                 Button {
                     Task { await githubBackup.backupNow(shelf: shelf, sourceRepo: sourceRepo) }
                 } label: {
-                    Label("立即备份到 GitHub", systemImage: "icloud.and.arrow.up")
+                    settingsLabel("立即备份到 GitHub", "icloud.and.arrow.up.fill", Color(hex: 0x30B0C7))
                 }
                 .disabled(githubBackup.isBusy)
                 Button {
                     showGitHubRestoreConfirm = true
                 } label: {
-                    Label("从 GitHub 还原", systemImage: "icloud.and.arrow.down")
+                    settingsLabel("从 GitHub 还原", "icloud.and.arrow.down.fill", Color(hex: 0x30B0C7))
                 }
                 .disabled(githubBackup.isBusy)
-                Toggle("自动备份", isOn: $githubBackup.autoBackupEnabled)
+                Toggle(isOn: $githubBackup.autoBackupEnabled) { settingsLabel("自动备份", "icloud.fill", Color(hex: 0x30B0C7)) }
                 if githubBackup.autoBackupEnabled {
                     Picker("自动备份间隔", selection: $githubBackup.autoIntervalHours) {
                         ForEach(GitHubBackupManager.autoIntervalOptions, id: \.self) { hours in
@@ -321,7 +361,7 @@ struct SettingsView: View {
                 Button(role: .destructive) {
                     githubBackup.logout()
                 } label: {
-                    Label("退出 GitHub 登录", systemImage: "rectangle.portrait.and.arrow.right")
+                    settingsLabel("退出 GitHub 登录", "rectangle.portrait.and.arrow.right", .red)
                 }
             } else if let code = githubBackup.pendingUserCode {
                 // 1.6.6：验证码/授权链接/取消必须各占一行。挤在同一 Form 行时
@@ -376,7 +416,7 @@ struct SettingsView: View {
                 Button {
                     githubBackup.startLogin()
                 } label: {
-                    Label("登录 GitHub 账号", systemImage: "person.crop.circle.badge.plus")
+                    settingsLabel("登录 GitHub 账号", "person.crop.circle.badge.plus", Color(hex: 0x24292F))
                 }
                 .disabled(githubBackup.isBusy)
             }
@@ -420,7 +460,7 @@ struct SettingsView: View {
             Button(role: .destructive) {
                 showResetConfirm = true
             } label: {
-                Label("一键还原（重置本机）", systemImage: "arrow.counterclockwise")
+                settingsLabel("一键还原（重置本机）", "arrow.counterclockwise", .red)
             }
         } header: {
             Text("重置")
@@ -476,11 +516,11 @@ struct SettingsView: View {
     // MARK: - 组件
 
     private func stepperRow(
-        title: String, value: Binding<Double>,
+        title: String, icon: String, color: Color, value: Binding<Double>,
         range: ClosedRange<Double>, step: Double
     ) -> some View {
         HStack {
-            Text(title)
+            settingsLabel(title, icon, color)
             Spacer()
             Button {
                 value.wrappedValue = max(range.lowerBound, value.wrappedValue - step)
@@ -623,20 +663,6 @@ private struct AuthWebViewRepresentable: UIViewRepresentable {
                 webView.load(URLRequest(url: target))
             }
             return nil
-        }
-    }
-}
-
-
-/// 嵌入标签页时关闭边缘返回，避免误关整个插件页。
-private struct EmbeddedEdgeSwipe: ViewModifier {
-    let enabled: Bool
-    let action: () -> Void
-    func body(content: Content) -> some View {
-        if enabled {
-            content.edgeSwipeBack(action)
-        } else {
-            content
         }
     }
 }

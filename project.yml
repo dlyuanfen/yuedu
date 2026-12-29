@@ -31,7 +31,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: GnoixPluginKit
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.6.12"
+        CFBundleShortVersionString: "1.6.13"
         CFBundleSupportedPlatforms:
           - iPhoneOS
         CFBundleVersion: "6"
@@ -74,7 +74,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.6.12"
+        CFBundleShortVersionString: "1.6.13"
         CFBundleSupportedPlatforms:
           - iPhoneOS
         CFBundleVersion: "6"
@@ -127,7 +127,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: 阅读
         CFBundlePackageType: APPL
-        CFBundleShortVersionString: "1.6.12"
+        CFBundleShortVersionString: "1.6.13"
         CFBundleVersion: "6"
         LSRequiresIPhoneOS: true
         MinimumOSVersion: "17.0"

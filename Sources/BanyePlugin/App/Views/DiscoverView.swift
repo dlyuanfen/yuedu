@@ -245,7 +245,6 @@ struct DiscoverView: View {
                         Divider().padding(.leading, DS.Spacing.lg)
                     }
                 }
-                .padding(.bottom, 110)
             }
         }
     }
@@ -253,15 +252,7 @@ struct DiscoverView: View {
     @ViewBuilder
     private func content(_ list: BookList) -> some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("发现")
-                    .font(.system(size: 38, weight: .bold))
-                    .foregroundStyle(.primary)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
+            Color.clear.frame(height: 72)
             sourceBar
             if currentSource != nil, !(currentSource?.exploreUrl ?? "").isEmpty {
                 exploreContent
@@ -291,7 +282,6 @@ struct DiscoverView: View {
                     footer(list)
                 }
                 .padding(DS.Spacing.lg)
-                .padding(.bottom, 110)
             }
             }
         }

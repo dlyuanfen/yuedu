@@ -9,11 +9,6 @@ struct BookshelfView: View {
     @EnvironmentObject private var downloader: DownloadManager
 
     var onDiscover: () -> Void = {}
-    var onSearch: () -> Void = {}
-    var onSources: () -> Void = {}
-    var onMine: () -> Void = {}
-    @State private var filter: ShelfFilter = .all
-    @State private var isEditing = false
     @ObservedObject private var chrome = BanyeChromeState.shared
     @State private var selectedBook: Book?
     @State private var reading: ShelfReading?
@@ -27,18 +22,14 @@ struct BookshelfView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                header
-                Group {
-                    if filteredBooks.isEmpty {
-                        emptyContent
-                    } else if chrome.shelfListMode {
-                        listContent
-                    } else {
-                        gridContent
-                    }
+            Group {
+                if shelf.books.isEmpty {
+                    emptyContent
+                } else if chrome.shelfListMode {
+                    listContent
+                } else {
+                    gridContent
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(AppBackground())
             .navigationBarHidden(true)
@@ -54,6 +45,13 @@ struct BookshelfView: View {
                     .environmentObject(BookSourceRepository.shared)
                     .environmentObject(BookshelfRepository.shared)
                     .environmentObject(DownloadManager.shared)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showImporter = true } label: {
+                        Label("导入本地书", systemImage: "plus")
+                    }
+                }
             }
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.plainText, .epub, .data],
@@ -89,7 +87,7 @@ struct BookshelfView: View {
             Image(systemName: "books.vertical.fill")
                 .font(.system(size: 54))
                 .foregroundStyle(Color.blue)
-            Text(shelf.books.isEmpty ? "书架空空如也" : "这一类还没有书")
+            Text("书架空空如也")
                 .font(.system(size: 20, weight: .semibold))
             Text("在「发现」中探索书源分类与热门好书，\n或一键导入本地 TXT / EPUB 书籍畅读")
                 .font(.system(size: 14))
@@ -122,22 +120,22 @@ struct BookshelfView: View {
         GeometryReader { geo in
             // 1.6.1：一排最多 3 本，封面只比四列时大一点点（上限 96），
             // 剩余宽度全部分给间距，一排尺寸与间距平均分，不挤在一起
-            let spacing: CGFloat = 18
-            let width = (geo.size.width - 40 - spacing * 2) / 3
+            let width = min(96, (geo.size.width - 32 - 40) / 3)
+            let spacing = max(20, (geo.size.width - 32 - width * 3) / 2)
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: 3),
-                          spacing: 24) {
-                    ForEach(filteredBooks) { item in
-                        Button { tapBook(item) } label: {
+                          spacing: 20) {
+                    ForEach(shelf.books) { item in
+                        Button { openReading(item.book) } label: {
                             gridCell(item, width: width)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .contextMenu { contextMenu(for: item) }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 110)
+                .padding(.horizontal, 16)
+                .padding(.top, 80)
+                .padding(.bottom, 24)
             }
         }
     }
@@ -145,8 +143,8 @@ struct BookshelfView: View {
     private var listContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(filteredBooks) { item in
-                    Button { tapBook(item) } label: {
+                ForEach(shelf.books) { item in
+                    Button { openReading(item.book) } label: {
                         HStack(spacing: 14) {
                             BookCover(url: item.book.displayCover, width: 52, height: 73,
                                       fallbackText: item.book.name)
@@ -155,8 +153,7 @@ struct BookshelfView: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.book.name).font(.system(size: 17))
                                     .foregroundStyle(.primary).lineLimit(1)
-                                progressBar(item.progress, width: 150)
-                                Text(progressText(item))
+                                Text(item.progress > 0 ? "已读 \(Int(item.progress * 100))%" : "未读")
                                     .font(.system(size: 13)).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -164,250 +161,75 @@ struct BookshelfView: View {
                                 Circle().fill(Color.red).frame(width: 10, height: 10)
                             }
                         }
-                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .contextMenu { contextMenu(for: item) }
                     Divider().padding(.leading, 82)
                 }
             }
-            .padding(.top, 6)
-            .padding(.bottom, 110)
+            .padding(.top, 80)
+            .padding(.bottom, 24)
         }
     }
 
     private func gridCell(_ item: ShelfBook, width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ZStack(alignment: .topLeading) {
-                BookCover(url: item.book.displayCover, width: width, height: width * 1.28,
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottom) {
+                BookCover(url: item.book.displayCover, width: width, height: width * 1.4,
                           fallbackText: item.book.name)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .shadow(color: .black.opacity(0.16), radius: 9, x: 0, y: 4)
+                HStack(spacing: 6) {
+                    GeometryReader { bar in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.35))
+                            Capsule().fill(Color.white)
+                                .frame(width: bar.size.width * min(max(item.progress, 0), 1))
+                        }
+                    }
+                    .frame(height: 3.5)
+                    Text(item.progress > 0 ? "\(Int(item.progress * 100))%" : "未读")
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color.black.opacity(0.30), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
                 if item.hasUpdate {
-                    Circle().fill(Color.red).frame(width: 10, height: 10)
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
-                        .padding(7)
-                        .frame(width: width, alignment: .topTrailing)
-                }
-                if isEditing {
-                    Image(systemName: "minus.circle.fill")
-                        .font(.system(size: 24))
-                        .foregroundStyle(.white, Color.red)
-                        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-                        .padding(6)
+                    // 1.6.3 更新红点在封面右下角
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Circle().fill(Color.red).frame(width: 10, height: 10)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                        }
+                    }
+                    .padding(6)
                 }
             }
-            .frame(width: width, height: width * 1.28)
-            Text(item.book.name)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .frame(width: width, alignment: .leading)
-            progressBar(item.progress, width: width)
-            HStack(spacing: 2) {
-                Text("读至").foregroundStyle(.secondary)
-                Text("\(Int((item.progress * 100).rounded()))%")
-                    .foregroundStyle(Color.blue)
+            .frame(width: width, height: width * 1.4)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.book.name)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if !item.book.author.isEmpty {
+                    Text(item.book.author)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            .font(.system(size: 13))
             .frame(width: width, alignment: .leading)
         }
-    }
-
-    private func progressBar(_ progress: Double, width: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
-            Capsule().fill(Color.primary.opacity(0.10))
-            Capsule().fill(Color.blue)
-                .frame(width: max(0, min(1, progress)) * width)
-        }
-        .frame(width: width, height: 4)
-    }
-
-    private func progressText(_ item: ShelfBook) -> String {
-        item.progress > 0 ? "读至 \(Int((item.progress * 100).rounded()))%" : "未读"
-    }
-
-    private func tapBook(_ item: ShelfBook) {
-        if isEditing {
-            withAnimation { shelf.remove(item.book.bookUrl) }
-            toast = "已从书架移除"
-        } else {
-            openReading(item.book)
-        }
-    }
-
-    // MARK: - 效果图头部：大标题 / 搜索条 / 筛选段 / 编辑
-
-    private enum ShelfFilter: String, CaseIterable {
-        case all = "全部", reading = "在读", finished = "已读完"
-    }
-
-    private var filteredBooks: [ShelfBook] {
-        switch filter {
-        case .all: return shelf.books
-        case .reading: return shelf.books.filter { $0.progress > 0 && $0.progress < 0.995 }
-        case .finished: return shelf.books.filter { $0.progress >= 0.995 }
-        }
-    }
-
-    private var readingCount: Int {
-        shelf.books.filter { $0.progress > 0 && $0.progress < 0.995 }.count
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("书架")
-                        .font(.system(size: 38, weight: .bold))
-                        .foregroundStyle(.primary)
-                    Text("共 \(shelf.books.count) 本 · \(readingCount) 本在读")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                // 排版切换（网格 / 列表），不是加号
-                circleButton(chrome.shelfListMode ? "square.grid.2x2" : "list.bullet",
-                             label: chrome.shelfListMode ? "切换为网格排版" : "切换为列表排版") {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                        chrome.shelfListMode.toggle()
-                    }
-                }
-                Menu {
-                    Button { onSources() } label: { Label("书源管理", systemImage: "square.stack.3d.up") }
-                    Button { showImporter = true } label: { Label("本地导入 TXT/EPUB", systemImage: "square.and.arrow.down") }
-                    Button { onMine() } label: { Label("设置", systemImage: "gearshape") }
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(width: 48, height: 48)
-                        .background(glassCircle)
-                }
-                .accessibilityLabel("更多选项")
-            }
-
-            // 搜索条：点开搜索弹出页，下拉关闭；右侧调节图标进书源管理
-            HStack(spacing: 10) {
-                Button { onSearch() } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Text("搜索书名、作者")
-                            .font(.system(size: 17))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("搜索书名、作者")
-                Button { onSources() } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(width: 38, height: 38)
-                        .background(glassCircle)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("书源管理")
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 6)
-            .frame(height: 52)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color(light: .white, dark: .black).opacity(0.45)))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
-                    .shadow(color: Color.black.opacity(0.06), radius: 10, y: 3)
-            }
-
-            HStack(spacing: 12) {
-                HStack(spacing: 2) {
-                    ForEach(ShelfFilter.allCases, id: \.self) { item in
-                        Button {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.88)) { filter = item }
-                        } label: {
-                            Text(item.rawValue)
-                                .font(.system(size: 16, weight: filter == item ? .semibold : .regular))
-                                .foregroundStyle(filter == item ? Color.primary : Color.secondary)
-                                .padding(.horizontal, 18)
-                                .frame(height: 38)
-                                .background {
-                                    if filter == item {
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .fill(Color(light: .white, dark: Color(white: 0.22)))
-                                            .shadow(color: Color.black.opacity(0.10), radius: 5, y: 2)
-                                    }
-                                }
-                                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(4)
-                .background {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.primary.opacity(0.055))
-                }
-                Spacer()
-                Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.88)) { isEditing.toggle() }
-                } label: {
-                    Text(isEditing ? "完成" : "编辑")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Color.blue)
-                }
-                .buttonStyle(.plain)
-                Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                        chrome.shelfListMode.toggle()
-                    }
-                } label: {
-                    Image(systemName: chrome.shelfListMode ? "square.grid.2x2" : "list.bullet")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Color.blue)
-                        .frame(width: 44, height: 44)
-                        .background {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(.ultraThinMaterial)
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(chrome.shelfListMode ? "切换为网格排版" : "切换为列表排版")
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .background(Color(light: .white, dark: .black))
-    }
-
-    private var glassCircle: some View {
-        Circle()
-            .fill(.ultraThinMaterial)
-            .overlay(Circle().fill(Color(light: .white, dark: .black).opacity(0.45)))
-            .overlay(Circle().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.08), radius: 9, y: 3)
-    }
-
-    private func circleButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(.primary)
-                .frame(width: 48, height: 48)
-                .background(glassCircle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     @ViewBuilder
