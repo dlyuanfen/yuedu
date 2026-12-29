@@ -204,12 +204,99 @@ struct ReaderView: View {
     @State private var copyText = ""
     /// 滚动模式阅读进度（0~1）
     @State private var scrollProgress: Double = 0
+    /// 中间下拉返回书架（1.6.14）：跟手位移（橡皮筋后）/ 原始下拉距离 / 是否已认领 / 阈值震动是否已触发
+    @State private var pullDownOffset: CGFloat = 0
+    @State private var pullDownRawDy: CGFloat = 0
+    @State private var pullDownClaimed = false
+    @State private var pullDownHapticFired = false
     /// 阅读统计：本次会话开始时间
     @State private var sessionStart = Date()
     /// 阅读统计：本次会话浏览过的章节（去重）
     @State private var visitedChapters = Set<Int>()
 
     private var currentIndex: Int { reader.chapterIndex }
+
+    /// 任一面板打开时禁用下拉返回（设置/目录/听书/换源/选文等）
+    private var pullDownPanelsOpen: Bool {
+        showSettings || showCatalog || showTTS || showSourceSwitch || showCopyActions
+            || showBookmarks || showPageTurn || showBookDetail || showAutoScrollPopup
+    }
+
+    /// 下拉背后露出的暗层与提示，透明度随位移
+    private var pullDownHint: some View {
+        let progress = min(1, max(pullDownOffset, pullDownRawDy) / 90)
+        return ZStack(alignment: .top) {
+            Color.black.opacity(0.28 * progress)
+            HStack(spacing: 6) {
+                Image(systemName: pullDownRawDy >= 120 ? "arrow.down.circle.fill" : "chevron.down")
+                Text(pullDownRawDy >= 120 ? "松开返回书架" : "下拉返回书架")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.top, 64)
+            .opacity(progress)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    /// 中间下拉返回书架（1.6.14）：仅中间三分之一、避开顶/底栏起手，
+    /// 纵向占优才认领；横滑翻页、点击菜单、长按选文均不受影响，上滑不动作。
+    private func pullDownGesture(size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .named("readerScreen"))
+            .onChanged { value in
+                let dy = value.translation.height
+                let dx = value.translation.width
+                if !pullDownClaimed {
+                    let start = value.startLocation
+                    let inMiddle = start.x > size.width / 3 && start.x < size.width * 2 / 3
+                        && start.y > 110 && start.y < size.height - 130
+                    guard inMiddle, !pullDownPanelsOpen, settlingOffset == nil,
+                          !(scrollMode && scrollProgress > 0.001),
+                          dy > 0, dy > abs(dx) * 1.2 else { return }
+                    pullDownClaimed = true
+                    pullDownHapticFired = false
+                }
+                pullDownRawDy = max(0, dy)
+                // 240pt 后橡皮筋阻尼
+                pullDownOffset = dy <= 240 ? max(0, dy) : 240 + (dy - 240) * 0.35
+                if dy >= 120, !pullDownHapticFired {
+                    pullDownHapticFired = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+            }
+            .onEnded { value in
+                guard pullDownClaimed else { return }
+                let dy = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+                pullDownClaimed = false
+                pullDownHapticFired = false
+                if dy >= 120 || (dy >= 56 && predicted >= 260) {
+                    if reduceMotion {
+                        pullDownOffset = 0
+                        pullDownRawDy = 0
+                        shelf.flush()
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) {
+                            pullDownOffset = size.height
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                            shelf.flush()
+                            dismiss()
+                        }
+                    }
+                } else {
+                    withAnimation(DS.Motion.standard) {
+                        pullDownOffset = 0
+                        pullDownRawDy = 0
+                    }
+                }
+            }
+    }
 
     /// 结算本次阅读会话：时长 >= 3 秒才记账，防误触抖动
     private func settleSession() {
@@ -345,6 +432,11 @@ struct ReaderView: View {
                 }
             }
             .coordinateSpace(name: "readerScreen")
+            // 1.6.14 中间下拉返回书架：整页跟手下移+轻微缩放，背后露出暗层与提示
+            .offset(y: reduceMotion ? 0 : pullDownOffset)
+            .scaleEffect(reduceMotion ? 1 : 1 - min(pullDownOffset, 240) / 240 * 0.05)
+            .background { pullDownHint }
+            .simultaneousGesture(pullDownGesture(size: geometry.size))
             // 主题切换不做颜色动画：根背景与整页背景同帧切换，两侧不闪边
             .task(id: layout) {
                 resetDrag()
@@ -528,7 +620,7 @@ struct ReaderView: View {
             })
         }
         .coordinateSpace(name: "readerScroll")
-        .scrollDisabled(showControls)
+        .scrollDisabled(showControls || pullDownClaimed)
         .onPreferenceChange(ScrollMetricsKey.self) { metrics in
             let viewport = layout.height
             let content = max(metrics.contentHeight, viewport + 1)

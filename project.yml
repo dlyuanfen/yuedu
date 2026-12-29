@@ -31,10 +31,10 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: GnoixPluginKit
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.6.13"
+        CFBundleShortVersionString: "1.6.14"
         CFBundleSupportedPlatforms:
           - iPhoneOS
-        CFBundleVersion: "6"
+        CFBundleVersion: "7"
         MinimumOSVersion: "17.0"
     settings:
       base:
@@ -74,10 +74,10 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: BanyePlugin
         CFBundlePackageType: FMWK
-        CFBundleShortVersionString: "1.6.13"
+        CFBundleShortVersionString: "1.6.14"
         CFBundleSupportedPlatforms:
           - iPhoneOS
-        CFBundleVersion: "6"
+        CFBundleVersion: "7"
         GnoixPluginAPIVersion: 1
         GnoixPluginEntryClass: BanyePluginEntry
         GnoixPluginID: banye
@@ -127,8 +127,8 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: 阅读
         CFBundlePackageType: APPL
-        CFBundleShortVersionString: "1.6.13"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "1.6.14"
+        CFBundleVersion: "7"
         LSRequiresIPhoneOS: true
         MinimumOSVersion: "17.0"
         UIDeviceFamily:
