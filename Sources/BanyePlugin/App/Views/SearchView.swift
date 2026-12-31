@@ -265,7 +265,12 @@ struct SearchView: View {
                         .lineLimit(1)
                 }
                 if let latest = item.latestChapterTitle, !latest.isEmpty {
-                    Text("最新：\(latest)")
+                    Text("最新：\(latest)" + ((item.updateTime?.isEmpty == false) ? " · 更新：\(item.updateTime!)" : ""))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                } else if let updateTime = item.updateTime, !updateTime.isEmpty {
+                    Text("更新：\(updateTime)")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)

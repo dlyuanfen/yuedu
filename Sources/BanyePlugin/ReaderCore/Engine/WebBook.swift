@@ -145,6 +145,7 @@ public enum WebBook {
         let ruleIntro = analyzeRule.splitSourceRule(listRuleSource.intro)
         let ruleKind = analyzeRule.splitSourceRule(listRuleSource.kind)
         let ruleLastChapter = analyzeRule.splitSourceRule(listRuleSource.lastChapter)
+        let ruleUpdateTime = analyzeRule.splitSourceRule(listRuleSource.updateTime)
         let ruleWordCount = analyzeRule.splitSourceRule(listRuleSource.wordCount)
 
         for item in collections {
@@ -160,6 +161,7 @@ public enum WebBook {
                 ruleIntro: ruleIntro,
                 ruleKind: ruleKind,
                 ruleLastChapter: ruleLastChapter,
+                ruleUpdateTime: ruleUpdateTime,
                 ruleWordCount: ruleWordCount
             ) {
                 bookList.append(book)
@@ -185,6 +187,7 @@ public enum WebBook {
         ruleIntro: [AnalyzeRule.SourceRule],
         ruleKind: [AnalyzeRule.SourceRule],
         ruleLastChapter: [AnalyzeRule.SourceRule],
+        ruleUpdateTime: [AnalyzeRule.SourceRule],
         ruleWordCount: [AnalyzeRule.SourceRule]
     ) -> SearchBook? {
         var book = SearchBook()
@@ -204,6 +207,8 @@ public enum WebBook {
             TextFormatter.stripTags(analyzeRule.getString(ruleWordCount))
         )
         book.latestChapterTitle = TextFormatter.stripTags(analyzeRule.getString(ruleLastChapter))
+        let updateTime = TextFormatter.stripTags(analyzeRule.getString(ruleUpdateTime))
+        book.updateTime = updateTime.isEmpty ? nil : updateTime
         book.intro = TextFormatter.format(analyzeRule.getString(ruleIntro))
 
         let cover = analyzeRule.getString(ruleCoverUrl)
@@ -255,6 +260,7 @@ public enum WebBook {
         searchBook.intro = book.intro
         searchBook.wordCount = book.wordCount
         searchBook.latestChapterTitle = book.latestChapterTitle
+        searchBook.updateTime = book.updateTime
         return searchBook
     }
 
@@ -342,6 +348,8 @@ public enum WebBook {
 
         let lastChapter = analyzeRule.getString(infoRule.lastChapter)
         if !lastChapter.isEmpty { book.latestChapterTitle = lastChapter }
+        let updateTime = TextFormatter.stripTags(analyzeRule.getString(infoRule.updateTime))
+        if !updateTime.isEmpty { book.updateTime = updateTime }
 
         let intro = TextFormatter.format(analyzeRule.getString(infoRule.intro))
         if !intro.isEmpty { book.intro = intro }

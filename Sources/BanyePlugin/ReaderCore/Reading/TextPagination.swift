@@ -25,14 +25,23 @@ public struct PageLayout: Hashable, Sendable {
     /// 正文字体的 PostScript / 家族名，默认宋体。
     /// 作为 Hashable 的一部分，切换字体会触发重新分页。
     public let fontName: String
+    /// 间距细调（1.6.15）：字间距 pt / 段间距 pt / 首行缩进（字数）
+    public let letterSpacing: Double
+    public let paragraphSpacing: Double
+    public let firstLineIndent: Double
 
     public init(width: Double, height: Double, fontSize: Double,
-                lineSpacing: Double, fontName: String = "Songti SC") {
+                lineSpacing: Double, fontName: String = "Songti SC",
+                letterSpacing: Double = 0, paragraphSpacing: Double = 0,
+                firstLineIndent: Double = 0) {
         self.width = width
         self.height = height
         self.fontSize = fontSize
         self.lineSpacing = lineSpacing
         self.fontName = fontName
+        self.letterSpacing = letterSpacing
+        self.paragraphSpacing = paragraphSpacing
+        self.firstLineIndent = firstLineIndent
     }
 
     /// 按名创建字体；名称无效时回退系统字体，保证分页不因字体缺失失败。
@@ -77,11 +86,13 @@ public final class TextPagination: @unchecked Sendable {
         // 改锁为字号本身，lineSpacing 只加一次，与 SwiftUI Text 渲染行高对齐铺满。
         paragraph.minimumLineHeight = layout.fontSize
         paragraph.maximumLineHeight = layout.fontSize
-        paragraph.paragraphSpacing = 0
+        paragraph.paragraphSpacing = layout.paragraphSpacing
+        paragraph.firstLineHeadIndent = layout.firstLineIndent * layout.fontSize
         paragraph.lineBreakMode = .byWordWrapping
         let attributed = NSMutableAttributedString(string: self.text, attributes: [
             .font: PageLayout.font(name: layout.fontName, size: layout.fontSize),
             .paragraphStyle: paragraph,
+            .kern: layout.letterSpacing,
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
         ])
         // 为图片占位符设置 CTRunDelegate，使其占据固定行高，正文不重叠

@@ -196,8 +196,8 @@ struct ReaderHostView: View {
 
     var body: some View {
         ReaderView(book: selection.book, chapters: selection.chapters,
-                   startIndex: selection.index, startPosition: selection.offset) { book, chapters, index in
-            selection = Selection(book: book, chapters: chapters, index: index, offset: 0)
+                   startIndex: selection.index, startPosition: selection.offset) { book, chapters, index, offset in
+            selection = Selection(book: book, chapters: chapters, index: index, offset: offset)
             onSourceChange(book, chapters)
         }
         .id(selection.id)

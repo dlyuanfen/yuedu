@@ -69,6 +69,11 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     /// 听书失败提示（不静默），ReaderView 监听后 toast
     @Published var errorMessage: String?
     @Published var isPaused = false
+    /// 听书高亮跟随（1.6.15）：当前句在整章正文中的 UTF-16 范围 + 章节序号
+    @Published private(set) var highlightRange: NSRange?
+    @Published private(set) var highlightChapter: Int = -1
+    private var highlightBaseOffset = 0
+    private var highlightTimer: Task<Void, Never>?
     @Published private(set) var customSources: [TTSSource] = []
     /// 是否已保存百度自定义 Key（Key 本身只存 Keychain，不进备份）
     @Published private(set) var hasBaiduKey = false
@@ -81,14 +86,14 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     @Published var voicePer: Int {
         didSet { UserDefaults.standard.set(voicePer, forKey: "tts.voicePer") }
     }
-    /// 倍速：0.8 / 1.0 / 1.25 / 1.5 / 2.0
+    /// 倍速：0.5~2.5 滑杆连续调节（1.6.15）
     @Published var speed: Double {
         didSet {
             UserDefaults.standard.set(speed, forKey: "tts.speed")
             applySpeedImmediately()
         }
     }
-    static let speedOptions: [Double] = [0.8, 1.0, 1.25, 1.5, 2.0]
+    static let speedRange: ClosedRange<Double> = 0.5...2.5
     @Published var edgeVoice: String {
         didSet { UserDefaults.standard.set(edgeVoice, forKey: "tts.edgeVoice") }
     }
@@ -101,12 +106,12 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     private let synth = AVSpeechSynthesizer()
     private var player: AVAudioPlayer?
     private var downloadTask: Task<Void, Never>?
-    private var chunks: [String] = []
+    private var chunks: [(text: String, range: NSRange)] = []
     private var chunkIndex = 0
     private var generation = 0
     /// 全部听完回调（ReaderView 用来续下一章）
     var onFinished: (() -> Void)?
-    private var systemChunks: [String] = []
+    private var systemChunks: [(text: String, range: NSRange)] = []
     private var systemIndex = 0
     private var systemTitle = ""
     private var restartingSystem = false
@@ -124,7 +129,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         selectedSourceId = defaults.string(forKey: "tts.sourceId") ?? TTSSource.baidu.id
         voicePer = defaults.object(forKey: "tts.voicePer") as? Int ?? 0
         let savedSpeed = defaults.object(forKey: "tts.speed") as? Double ?? 1.0
-        speed = Self.speedOptions.contains(savedSpeed) ? savedSpeed : 1.0
+        speed = min(Self.speedRange.upperBound, max(Self.speedRange.lowerBound, savedSpeed))
         edgeVoice = defaults.string(forKey: "tts.edgeVoice") ?? EdgeVoice.all[0].voice
         super.init()
         synth.delegate = self
@@ -141,7 +146,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         selectedSourceId = defaults.string(forKey: "tts.sourceId") ?? TTSSource.baidu.id
         voicePer = defaults.object(forKey: "tts.voicePer") as? Int ?? 0
         let savedSpeed = defaults.object(forKey: "tts.speed") as? Double ?? 1.0
-        speed = Self.speedOptions.contains(savedSpeed) ? savedSpeed : 1.0
+        speed = min(Self.speedRange.upperBound, max(Self.speedRange.lowerBound, savedSpeed))
         if let data = defaults.data(forKey: "tts.customSources"),
            let decoded = try? JSONDecoder().decode([TTSSource].self, from: data) {
             customSources = decoded
@@ -176,10 +181,12 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
 
     // MARK: - 播放
 
-    func speak(title: String, text: String) {
+    func speak(title: String, text: String, baseOffset: Int = 0, chapterIndex: Int = -1) {
         stop()
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty else { return }
+        let body = text
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        highlightBaseOffset = baseOffset
+        highlightChapter = chapterIndex
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         generation += 1
@@ -191,7 +198,8 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
             speakWithSystem(title: title, body: body)
         } else {
             // 链接型按句分段（约 180 字一段），逐段请求播放，避免超长 URL
-            chunks = Self.splitChunks("\(title)。\(body)", limit: selectedSource.id == TTSSource.edge.id ? 350 : 100)
+            chunks = Self.splitChunkRanges(body, limit: selectedSource.id == TTSSource.edge.id ? 350 : 100)
+            if !title.isEmpty, !chunks.isEmpty { chunks[0].text = "\(title)。\(chunks[0].text)" }
             chunkIndex = 0
             isSpeaking = true
             isPaused = false
@@ -200,7 +208,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     }
 
     private func speakWithSystem(title: String, body: String) {
-        systemChunks = Self.splitChunks(body, limit: 800)
+        systemChunks = Self.splitChunkRanges(body, limit: 800)
         systemIndex = 0
         systemTitle = title
         enqueueSystem(from: 0, includeTitle: true)
@@ -211,7 +219,7 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
     private func enqueueSystem(from index: Int, includeTitle: Bool) {
         for i in index..<systemChunks.count {
             let text = (includeTitle && i == index && !systemTitle.isEmpty)
-                ? "\(systemTitle)。\(systemChunks[i])" : systemChunks[i]
+                ? "\(systemTitle)。\(systemChunks[i].text)" : systemChunks[i].text
             let u = AVSpeechUtterance(string: text)
             u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
             u.rate = min(AVSpeechUtteranceMaximumSpeechRate,
@@ -255,7 +263,9 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
             onFinished?()
             return
         }
-        let chunk = chunks[chunkIndex]
+        let chunk = chunks[chunkIndex].text
+        updateHighlight(forChunk: chunkIndex, progress: 0)
+        startHighlightTimer(chunkIndex: chunkIndex, generation: gen)
         let isCustom = selectedSource.id == TTSSource.baiduCustom.id
         let isEdge = selectedSource.id == TTSSource.edge.id
         let url = (isCustom || isEdge) ? nil : chunkURL(chunk)
@@ -342,6 +352,9 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         player = nil
         chunks = []
         chunkIndex = 0
+        highlightTimer?.cancel(); highlightTimer = nil
+        highlightRange = nil
+        highlightChapter = -1
         systemChunks = []
         systemIndex = 0
         isSpeaking = false
@@ -626,6 +639,72 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
         SecItemDelete(query as CFDictionary)
     }
 
+    /// 高亮：按播放进度在当前段内定位到句
+    private func updateHighlight(forChunk index: Int, progress: Double) {
+        guard chunks.indices.contains(index) else { return }
+        let range = chunks[index].range
+        let ns = chunks[index].text as NSString
+        let pos = min(max(0, Int(progress * Double(ns.length))), max(0, ns.length - 1))
+        let sentence = Self.sentenceRange(in: ns, at: pos)
+        highlightRange = NSRange(location: highlightBaseOffset + range.location + sentence.location,
+                                 length: sentence.length)
+    }
+
+    private func startHighlightTimer(chunkIndex index: Int, generation gen: Int) {
+        highlightTimer?.cancel()
+        highlightTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard let self, gen == self.generation, self.isSpeaking else { return }
+                if let player = self.player, player.duration > 0 {
+                    self.updateHighlight(forChunk: index, progress: player.currentTime / player.duration)
+                }
+            }
+        }
+    }
+
+    static func sentenceRange(in ns: NSString, at pos: Int) -> NSRange {
+        let stops = CharacterSet(charactersIn: "。！？；…\n")
+        var start = pos
+        while start > 0 {
+            let ch = ns.substring(with: NSRange(location: start - 1, length: 1))
+            if ch.unicodeScalars.allSatisfy({ stops.contains($0) }) { break }
+            start -= 1
+        }
+        var end = pos
+        while end < ns.length {
+            let ch = ns.substring(with: NSRange(location: end, length: 1))
+            end += 1
+            if ch.unicodeScalars.allSatisfy({ stops.contains($0) }) { break }
+        }
+        return NSRange(location: start, length: max(1, end - start))
+    }
+
+    /// 带原文范围的分段（高亮跟随用），切分规则同 splitChunks
+    static func splitChunkRanges(_ text: String, limit: Int) -> [(text: String, range: NSRange)] {
+        let ns = text as NSString
+        var result: [(text: String, range: NSRange)] = []
+        var start = 0
+        var i = 0
+        while i < ns.length {
+            i += 1
+            let len = i - start
+            let ch = ns.substring(with: NSRange(location: i - 1, length: 1))
+            if (len >= limit && "。！？；…\n".contains(ch)) || len >= limit * 2 {
+                result.append((ns.substring(with: NSRange(location: start, length: len)),
+                               NSRange(location: start, length: len)))
+                start = i
+            }
+        }
+        if start < ns.length {
+            let tail = ns.substring(from: start)
+            if !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                result.append((tail, NSRange(location: start, length: ns.length - start)))
+            }
+        }
+        return result
+    }
+
     /// 按标点优先切分，避免把句子拦腰截断
     static func splitChunks(_ text: String, limit: Int) -> [String] {
         var result: [String] = []
@@ -644,6 +723,23 @@ final class BanyeTTS: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, A
             result.append(current)
         }
         return result
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                                       willSpeakRangeOfSpeechString characterRange: NSRange,
+                                       utterance: AVSpeechUtterance) {
+        Task { @MainActor in
+            guard systemChunks.indices.contains(systemIndex) else { return }
+            let chunk = systemChunks[systemIndex]
+            // 首段含章节名前缀，范围需扣掉前缀长度
+            let prefix = (systemIndex == 0 && !systemTitle.isEmpty) ? (systemTitle as NSString).length + 1 : 0
+            let local = max(0, characterRange.location - prefix)
+            let ns = chunk.text as NSString
+            guard ns.length > 0 else { return }
+            let sentence = Self.sentenceRange(in: ns, at: min(local, ns.length - 1))
+            highlightRange = NSRange(location: highlightBaseOffset + chunk.range.location + sentence.location,
+                                     length: sentence.length)
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,

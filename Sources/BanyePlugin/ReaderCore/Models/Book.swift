@@ -14,6 +14,7 @@ public struct SearchBook: Sendable, Identifiable, Hashable {
     public var intro: String?
     public var wordCount: String?
     public var latestChapterTitle: String?
+    public var updateTime: String?
     public var tocUrl: String = ""
     public var originOrder: Int = 0
     /// 本次搜索该书源响应耗时（毫秒，1.6.9 测速排序；0=未知）
@@ -49,6 +50,7 @@ public struct Book: Sendable, Identifiable, Hashable, Codable {
     public var customIntro: String?
     public var wordCount: String?
     public var latestChapterTitle: String?
+    public var updateTime: String?
     public var totalChapterNum: Int = 0
     public var durChapterIndex: Int = 0
     public var durChapterPos: Int = 0
@@ -93,6 +95,7 @@ public struct Book: Sendable, Identifiable, Hashable, Codable {
         book.intro = searchBook.intro
         book.wordCount = searchBook.wordCount
         book.latestChapterTitle = searchBook.latestChapterTitle
+        book.updateTime = searchBook.updateTime
         return book
     }
 }

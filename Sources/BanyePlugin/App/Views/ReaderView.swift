@@ -62,42 +62,90 @@ private struct ReaderPageSheet: View, Equatable {
     let backgroundRevision: Int
     /// 顶部安全区高度：背景铺满全屏，正文仍从安全区下方开始
     let topInset: Double
+    // 1.6.15：间距细调 + 页眉页脚自定义 + 听书高亮
+    var letterSpacing: Double = 0
+    var paragraphSpacing: Double = 0
+    var headerTexts: [String] = []
+    var headerKinds: [String] = []
+    var footerTexts: [String] = []
+    var footerKinds: [String] = []
+    var highlightInBody: NSRange? = nil
+
+    private var attributedBody: AttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        paragraph.paragraphSpacing = paragraphSpacing
+        let ns = NSMutableAttributedString(string: bodyText, attributes: [
+            .font: UIFont(name: fontName, size: fontSize) ?? UIFont.systemFont(ofSize: fontSize),
+            .foregroundColor: UIColor(textColor),
+            .paragraphStyle: paragraph,
+            .kern: letterSpacing
+        ])
+        if let range = highlightInBody, range.location >= 0,
+           range.location + range.length <= ns.length, range.length > 0 {
+            ns.addAttribute(.backgroundColor, value: UIColor.systemOrange.withAlphaComponent(0.35), range: range)
+        }
+        return AttributedString(ns)
+    }
+
+    @ViewBuilder
+    private func slot(kind: String, text: String) -> some View {
+        if kind == "batteryTime" || kind == "time" || kind == "battery" {
+            ReaderFooterLeft(mode: kind)
+        } else {
+            Text(text).lineLimit(1).minimumScaleFactor(0.55)
+        }
+    }
+
+    private func slotRow(kinds: [String], texts: [String]) -> some View {
+        HStack(spacing: 8) {
+            slot(kind: kinds[safe: 0] ?? "none", text: texts[safe: 0] ?? "")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            slot(kind: kinds[safe: 1] ?? "none", text: texts[safe: 1] ?? "")
+                .frame(maxWidth: .infinity, alignment: .center)
+            slot(kind: kinds[safe: 2] ?? "none", text: texts[safe: 2] ?? "")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 2) {
-            // 1.5.11：页眉章节名/时间去掉，正文直接顶到顶部
-            Text(bodyText)
-                .font(Font(PageLayout.font(name: fontName, size: fontSize)))
+            Text(attributedBody)
                 .lineSpacing(lineSpacing)
-                .foregroundStyle(textColor)
                 .frame(width: contentWidth, height: contentHeight, alignment: .topLeading)
                 .clipped()
             if !immersive {
-                HStack {
-                    ReaderFooterLeft()
-                    Spacer()
-                    Text(footerRight)
-                }
+                slotRow(kinds: footerKinds.isEmpty ? ["batteryTime", "none", "pageProgress"] : footerKinds,
+                        texts: footerTexts.isEmpty ? ["", "", footerRight] : footerTexts)
                 .font(.system(size: 10)).monospacedDigit()
                 .foregroundStyle(textColor.opacity(0.6)).frame(height: 14)
-                // 1.5.7：页脚左右向中间内缩，避免贴边被圆角/遮盖
                 .padding(.horizontal, margin + 12)
             }
         }
-        .padding(.top, 2 + topInset) // 1.5.17 背景铺满顶部安全区，正文位置不变
-        .padding(.bottom, 6) // 1.5.14 页脚只上移一点点
-        // 1.6.0：章节名回到整页内（正文上方半行空档），翻页时和正文一起走
+        .padding(.top, 2 + topInset)
+        .padding(.bottom, 6)
         .overlay(alignment: .topLeading) {
-            if !immersive && showTitle {
-                Text(title)
-                    .font(.system(size: titleSize))
-                    .foregroundStyle(textColor.opacity(0.55))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                    .frame(width: max(1, screenWidth - margin * 2),
-                           alignment: titlePosition == "center" ? .center : (titlePosition == "right" ? .trailing : .leading))
-                    .padding(.leading, margin)
-                    .padding(.top, max(2, topInset - (fontSize + lineSpacing) / 2 - 7))
+            if !immersive {
+                if headerKinds.isEmpty {
+                    if showTitle {
+                        Text(title)
+                            .font(.system(size: titleSize))
+                            .foregroundStyle(textColor.opacity(0.55))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                            .frame(width: max(1, screenWidth - margin * 2),
+                                   alignment: titlePosition == "center" ? .center : (titlePosition == "right" ? .trailing : .leading))
+                            .padding(.leading, margin)
+                            .padding(.top, max(2, topInset - (fontSize + lineSpacing) / 2 - 7))
+                    }
+                } else {
+                    slotRow(kinds: headerKinds, texts: headerTexts)
+                        .font(.system(size: titleSize))
+                        .foregroundStyle(textColor.opacity(0.55))
+                        .frame(width: max(1, screenWidth - margin * 2))
+                        .padding(.leading, margin)
+                        .padding(.top, max(2, topInset - (fontSize + lineSpacing) / 2 - 7))
+                }
             }
         }
         .frame(width: screenWidth, height: screenHeight, alignment: .top)
@@ -119,7 +167,7 @@ private struct ReaderPageSheet: View, Equatable {
 struct ReaderView: View {
     let book: Book
     let chapters: [BookChapter]
-    let onSourceChange: (Book, [BookChapter], Int) -> Void
+    let onSourceChange: (Book, [BookChapter], Int, Int) -> Void
 
     @EnvironmentObject private var shelf: BookshelfRepository
     @EnvironmentObject private var sourceRepo: BookSourceRepository
@@ -171,6 +219,16 @@ struct ReaderView: View {
     @State private var autoSwitchTask: Task<Void, Never>?
     @State private var autoSwitchAttemptedKey = ""
     @AppStorage("reader.layoutPreset") private var layoutPreset = "custom"
+    // 1.6.15 间距细调 + 页眉页脚自定义（看书设置界面）
+    @AppStorage("reader.letterSpacing") private var letterSpacing: Double = 0
+    @AppStorage("reader.paragraphSpacing") private var paragraphSpacing: Double = 0
+    @AppStorage("reader.firstLineIndent") private var firstLineIndent: Double = 0
+    @AppStorage("reader.headerLeft") private var headerLeft = "chapter"
+    @AppStorage("reader.headerCenter") private var headerCenter = "none"
+    @AppStorage("reader.headerRight") private var headerRight = "none"
+    @AppStorage("reader.footerLeft") private var footerLeft = "batteryTime"
+    @AppStorage("reader.footerCenter") private var footerCenter = "none"
+    @AppStorage("reader.footerRight") private var footerRightKind = "pageProgress"
     @State private var autoTurning = false
     @State private var showAutoScrollPopup = false
     /// 横屏自动滚屏倒计时进度 0~1，驱动透明细线从上滑到下（1.6.3）
@@ -326,7 +384,7 @@ struct ReaderView: View {
     }
 
     init(book: Book, chapters: [BookChapter], startIndex: Int, startPosition: Int = 0,
-         onSourceChange: @escaping (Book, [BookChapter], Int) -> Void) {
+         onSourceChange: @escaping (Book, [BookChapter], Int, Int) -> Void) {
         self.book = book
         self.chapters = chapters
         self.onSourceChange = onSourceChange
@@ -367,7 +425,10 @@ struct ReaderView: View {
                 width: max(1, Double(geometry.size.width) - margin * 2),
                 height: rawHeight, // 顶2+正文+间距2+页脚14+底6=满屏，分页同步
                 fontSize: clampedFontSize, lineSpacing: filledLineSpacing,
-                fontName: fontName
+                fontName: fontName,
+                letterSpacing: min(4, max(0, letterSpacing)),
+                paragraphSpacing: min(24, max(0, paragraphSpacing)),
+                firstLineIndent: min(4, max(0, firstLineIndent))
             )
             ZStack {
                 ReaderBackgroundView(fallback: theme.background)
@@ -488,9 +549,11 @@ struct ReaderView: View {
             SourceSwitchView(book: book, chapterTitle: chapters[safe: currentIndex]?.title ?? "",
                              chapterIndex: currentIndex) { target, catalog, index, content in
                 reader.stop()
+                let offset = preservedOffset(newContent: content)
                 if let updated = shelf.replaceSource(bookUrl: book.bookUrl, with: target,
-                                                     chapters: catalog, chapterIndex: index, content: content) {
-                    onSourceChange(updated, catalog, index)
+                                                     chapters: catalog, chapterIndex: index, content: content,
+                                                     chapterPos: offset) {
+                    onSourceChange(updated, catalog, index, offset)
                 } else {
                     reader.retry()
                     reader.message = "换源未完成，请重新进入阅读后再试"
@@ -576,9 +639,10 @@ struct ReaderView: View {
                     ForEach(Array(Self.splitByImages(text, anchors: reader.currentImageAnchors()).enumerated()), id: \.offset) { _, block in
                         switch block {
                         case .text(let str):
-                            Text(converted(str))
+                            Text(scrollAttributed(str))
                                 .font(Font(PageLayout.font(name: fontName, size: fontSize)))
                                 .lineSpacing(lineSpacing)
+                                .tracking(letterSpacing)
                                 .foregroundStyle(theme.text)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -780,6 +844,53 @@ struct ReaderView: View {
         return "\(page)/\(total)  \(String(format: "%.2f%%", percent))"
     }
 
+    /// 页眉页脚槽位文案（1.6.15）
+    private func headerFooterTexts(kinds: [String], pages: TextPagination, relative: Int) -> [String] {
+        kinds.map { kind in
+            switch kind {
+            case "book": return book.name
+            case "chapter": return adjacentTitle(pages: pages, pageNumber: reader.pageIndex, relative: relative)
+            case "progress":
+                let total = max(1, pages.ranges.count)
+                let page = min(max(reader.pageIndex + relative + 1, 1), total)
+                return bookPercentText(chapterFraction: Double(page - 1) / Double(total))
+            case "page":
+                let total = max(1, pages.ranges.count)
+                let page = min(max(reader.pageIndex + relative + 1, 1), total)
+                return "\(page)/\(total)"
+            case "pageProgress": return adjacentFooterText(pages: pages, pageNumber: reader.pageIndex, relative: relative)
+            default: return ""
+            }
+        }
+    }
+
+    /// 听书高亮句在本页正文中的范围（1.6.15）；不在本页返回 nil
+    private func highlightInBody(pages: TextPagination, relative: Int) -> NSRange? {
+        guard relative == 0, tts.isSpeaking, tts.highlightChapter == currentIndex,
+              let range = tts.highlightRange,
+              pages.ranges.indices.contains(reader.pageIndex) else { return nil }
+        let page = pages.ranges[reader.pageIndex]
+        let inter = NSIntersectionRange(range, page)
+        guard inter.length > 0 else { return nil }
+        return NSRange(location: inter.location - page.location, length: inter.length)
+    }
+
+    /// 滚动模式高亮（整章文本中定位当前句）
+    private func scrollAttributed(_ str: String) -> AttributedString {
+        let text = converted(str)
+        let ns = NSMutableAttributedString(string: text)
+        if tts.isSpeaking, tts.highlightChapter == currentIndex, let range = tts.highlightRange,
+           let full = reader.pagination?.text {
+            // 滚动块是整章切分的一部分，按句文本在块内查找近似定位
+            let sentence = (full as NSString).substring(with: NSIntersectionRange(range, NSRange(location: 0, length: (full as NSString).length)))
+            let found = (text as NSString).range(of: sentence)
+            if found.location != NSNotFound {
+                ns.addAttribute(.backgroundColor, value: UIColor.systemOrange.withAlphaComponent(0.35), range: found)
+            }
+        }
+        return AttributedString(ns)
+    }
+
     private func renderedPage(_ pages: TextPagination, layout: PageLayout, screenWidth: Double, screenHeight: Double, margin: Double, topInset: Double) -> some View {
         let pageNumber = reader.pageIndex
         let label = pages.text.isEmpty ? "本章暂无正文" : pages.text(at: pageNumber)
@@ -796,7 +907,13 @@ struct ReaderView: View {
                     background: theme.background, textColor: theme.text,
                     fontName: fontName, fontSize: layout.fontSize, lineSpacing: layout.lineSpacing,
                     immersive: immersive, titlePosition: titlePosition, titleSize: titleSize,
-                    showTitle: showTitle, backgroundRevision: backgroundStore.revision, topInset: topInset)
+                    showTitle: showTitle, backgroundRevision: backgroundStore.revision, topInset: topInset,
+                    letterSpacing: letterSpacing, paragraphSpacing: paragraphSpacing,
+                    headerTexts: headerFooterTexts(kinds: [headerLeft, headerCenter, headerRight], pages: pages, relative: relative),
+                    headerKinds: [headerLeft, headerCenter, headerRight],
+                    footerTexts: headerFooterTexts(kinds: [footerLeft, footerCenter, footerRightKind], pages: pages, relative: relative),
+                    footerKinds: [footerLeft, footerCenter, footerRightKind],
+                    highlightInBody: highlightInBody(pages: pages, relative: relative))
                 .equatable()
                 .overlay(alignment: .leading) {
                     if shadowOpacity(relative: relative, offset: offset) != .clear {
@@ -1265,12 +1382,14 @@ struct ReaderView: View {
                     }
                 }
                 Section("语速") {
-                    Picker("语速", selection: $tts.speed) {
-                        ForEach(BanyeTTS.speedOptions, id: \.self) { option in
-                            Text("\(option, specifier: "%.2g")x").tag(option)
-                        }
+                    HStack(spacing: 10) {
+                        Text("慢").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $tts.speed, in: BanyeTTS.speedRange, step: 0.05).tint(DS.accent)
+                        Text("快").font(.caption).foregroundStyle(.secondary)
+                        Text(String(format: "%.2fx", tts.speed)).monospacedDigit()
+                            .frame(minWidth: 48)
                     }
-                    .pickerStyle(.segmented)
+                    Text("拖动调节，播放中立即生效").font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
                     TextField("名称（如：我的听书源）", text: $newTTSName)
@@ -1344,10 +1463,11 @@ struct ReaderView: View {
                     let plain = content.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard plain.count > 100 else { continue }
                     reader.stop()
+                    let offset = preservedOffset(newContent: content)
                     if let updated = shelf.replaceSource(bookUrl: book.bookUrl, with: target,
                                                          chapters: catalog, chapterIndex: match.index,
-                                                         content: content) {
-                        onSourceChange(updated, catalog, match.index)
+                                                         content: content, chapterPos: offset) {
+                        onSourceChange(updated, catalog, match.index, offset)
                     }
                     return
                 } catch {
@@ -1357,6 +1477,15 @@ struct ReaderView: View {
             }
             reader.message = "自动换源未找到可用书源，可点换源手动选择"
         }
+    }
+
+    /// 换源保留进度（1.6.15）：按当前章内比例映射到新源本章位置
+    private func preservedOffset(newContent: String) -> Int {
+        guard let pages = reader.pagination, !pages.text.isEmpty else { return 0 }
+        let oldLength = (pages.text as NSString).length
+        let fraction = oldLength > 0 ? Double(reader.anchor) / Double(oldLength) : 0
+        let newLength = (newContent as NSString).length
+        return min(max(0, Int(fraction * Double(newLength))), max(0, newLength - 1))
     }
 
     /// 手动翻页时听书跟随到新页（续章/按页续读的程序翻页被抑制窗挡住）
@@ -1393,12 +1522,12 @@ struct ReaderView: View {
                 turn(1)
                 startTTSWhenReady(attempts: 25)
             }
-            tts.speak(title: "", text: ns.substring(with: range))
+            tts.speak(title: "", text: ns.substring(with: range), baseOffset: range.location, chapterIndex: currentIndex)
             return
         }
         let text = ns.substring(from: start)
         tts.onFinished = { continueTTSNextChapter() }
-        tts.speak(title: "", text: text)
+        tts.speak(title: "", text: text, baseOffset: start, chapterIndex: currentIndex)
     }
 
     private func continueTTSNextChapter() {
@@ -1411,7 +1540,7 @@ struct ReaderView: View {
                 if let pages = reader.pagination, !pages.text.isEmpty, !reader.isLoading {
                     tts.onFinished = { continueTTSNextChapter() }
                     tts.speak(title: chapters[safe: currentIndex]?.title ?? book.name,
-                              text: pages.text)
+                              text: pages.text, baseOffset: 0, chapterIndex: currentIndex)
                     return
                 }
             }
@@ -1861,11 +1990,26 @@ struct ReaderView: View {
                         title: "边距", value: $pageMargin,
                         range: 10...44, step: 2, unit: ""
                     )
+                    // 1.6.15 间距细调
+                    spacingSliderRow(title: "字间距", value: $letterSpacing, range: 0...4, step: 0.25)
+                    spacingSliderRow(title: "段间距", value: $paragraphSpacing, range: 0...24, step: 1)
+                    spacingSliderRow(title: "首行缩进（字）", value: $firstLineIndent, range: 0...4, step: 0.5)
                     Picker("字体", selection: $fontName) {
                         ForEach(ReaderFont.all) { f in
                             Text(f.name).tag(f.postScript)
                         }
                     }
+                }
+
+                Section("页眉页脚") {
+                    headerFooterPicker("页眉左侧", $headerLeft)
+                    headerFooterPicker("页眉中间", $headerCenter)
+                    headerFooterPicker("页眉右侧", $headerRight)
+                    headerFooterPicker("页脚左侧", $footerLeft)
+                    headerFooterPicker("页脚中间", $footerCenter)
+                    headerFooterPicker("页脚右侧", $footerRightKind)
+                    Text("每处可选：无、书名、章节名、时间、电量、阅读进度、页码。默认与原来一致：页眉左章节名，页脚左电量+时间、右页码+进度。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
 
                 Section("亮度") {
@@ -1888,9 +2032,10 @@ struct ReaderView: View {
                 }
 
                 Section("预览") {
-                    Text("　　这是一段用于预览当前排版效果的示例文字，可据此调整字号与行距到最舒适的状态。")
+                    Text("　　这是一段用于预览当前排版效果的示例文字，可据此调整字号与行距到最舒适的状态。\n　　第二段用来预览段间距与首行缩进的效果。")
                         .font(Font(PageLayout.font(name: fontName, size: fontSize)))
                         .lineSpacing(lineSpacing)
+                        .tracking(letterSpacing)
                         .foregroundStyle(theme.text)
                         .padding(.vertical, DS.Spacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1915,6 +2060,30 @@ struct ReaderView: View {
                     backgroundPickerItem = nil
                 }
             }
+    }
+
+    private func headerFooterPicker(_ title: String, _ value: Binding<String>) -> some View {
+        Picker(title, selection: value) {
+            Text("无").tag("none")
+            Text("书名").tag("book")
+            Text("章节名").tag("chapter")
+            Text("时间").tag("time")
+            Text("电量").tag("battery")
+            Text("电量+时间").tag("batteryTime")
+            Text("阅读进度").tag("progress")
+            Text("页码").tag("page")
+            Text("页码+进度").tag("pageProgress")
+        }
+    }
+
+    private func spacingSliderRow(title: String, value: Binding<Double>,
+                                  range: ClosedRange<Double>, step: Double) -> some View {
+        HStack(spacing: 10) {
+            Text(title).frame(width: 92, alignment: .leading)
+            Slider(value: value, in: range, step: step).tint(DS.accent)
+            Text(String(format: "%.2g", value.wrappedValue)).monospacedDigit()
+                .frame(minWidth: 34)
+        }
     }
 
     private func stepperRow(
@@ -2260,17 +2429,25 @@ extension Array {
 /// 阅读页脚左侧：小电池图标（无数字、填充按电量比例）+ 时间（HH:mm）。
 /// 监听系统电量与充电状态变化；模拟器电量不可用（-1）时填充为空；时间每 30 秒刷新。
 struct ReaderFooterLeft: View {
+    var mode: String = "batteryTime"
     @State private var level: Float = -1
     @State private var charging = false
 
     var body: some View {
         HStack(spacing: 4) {
-            BatteryIconView(level: level)
-            if charging {
-                Image(systemName: "bolt.fill").font(.system(size: 7))
+            if mode != "time" {
+                BatteryIconView(level: level)
+                if charging {
+                    Image(systemName: "bolt.fill").font(.system(size: 7))
+                }
+                if mode == "battery", level >= 0 {
+                    Text("\(Int((level * 100).rounded()))%")
+                }
             }
-            TimelineView(.periodic(from: Date(), by: 30)) { context in
-                Text(Self.timeFormatter.string(from: context.date))
+            if mode != "battery" {
+                TimelineView(.periodic(from: Date(), by: 30)) { context in
+                    Text(Self.timeFormatter.string(from: context.date))
+                }
             }
         }
         .font(.system(size: 10)).monospacedDigit()

@@ -12,6 +12,7 @@ public struct AggregatedBook: Identifiable, Sendable, Hashable {
     public var kind: String?
     public var wordCount: String?
     public var latestChapterTitle: String?
+    public var updateTime: String?
     /// 命中的书源结果，按书源顺序排列
     public var origins: [SearchBook]
 
@@ -238,6 +239,9 @@ public final class SearchModel: ObservableObject {
                 if pending[position].latestChapterTitle == nil {
                     pending[position].latestChapterTitle = book.latestChapterTitle
                 }
+                if pending[position].updateTime == nil {
+                    pending[position].updateTime = book.updateTime
+                }
             } else {
                 let aggregated = AggregatedBook(
                     name: book.name,
@@ -247,6 +251,7 @@ public final class SearchModel: ObservableObject {
                     kind: book.kind,
                     wordCount: book.wordCount,
                     latestChapterTitle: book.latestChapterTitle,
+                    updateTime: book.updateTime,
                     origins: [book]
                 )
                 pending.append(aggregated)

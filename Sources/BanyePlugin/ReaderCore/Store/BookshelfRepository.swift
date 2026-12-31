@@ -164,7 +164,8 @@ public final class BookshelfRepository: ObservableObject {
     /// 新源目录与正文验证成功后整体切换，章内偏移不能跨版本复用。
     @discardableResult
     public func replaceSource(bookUrl: String, with replacement: Book,
-                              chapters: [BookChapter], chapterIndex: Int, content: String) -> Book? {
+                              chapters: [BookChapter], chapterIndex: Int, content: String,
+                              chapterPos: Int = 0) -> Book? {
         guard chapters.indices.contains(chapterIndex), !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let position = books.firstIndex(where: { $0.book.bookUrl == bookUrl }) else { return nil }
         var entry = books[position]
@@ -177,7 +178,7 @@ public final class BookshelfRepository: ObservableObject {
         book.totalChapterNum = chapters.count
         book.durChapterIndex = chapterIndex
         book.durChapterTitle = chapters[chapterIndex].title
-        book.durChapterPos = 0
+        book.durChapterPos = max(0, chapterPos) // 1.6.15 换源保留章内进度
         book.durChapterTime = Date().timeIntervalSince1970
         entry.book = book
         entry.lastKnownChapterCount = chapters.count
